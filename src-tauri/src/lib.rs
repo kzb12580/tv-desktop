@@ -18,7 +18,8 @@ use source_health::SourceHealthTracker;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use tauri::{AppHandle, Manager, State};
+use tauri::ipc::Channel;
+use tauri::{Manager, State};
 use tokio::sync::watch;
 
 pub struct AppState {
@@ -264,9 +265,9 @@ async fn check_fake_sources(state: State<'_, AppState>) -> Result<Vec<FakeSearch
 
 #[tauri::command]
 async fn start_search(
-    app: AppHandle,
     state: State<'_, AppState>,
     query: String,
+    on_event: Channel<SearchStreamEvent>,
 ) -> Result<u64, String> {
     let trimmed = query.trim().chars().take(100).collect::<String>();
     if trimmed.is_empty() {
@@ -290,7 +291,7 @@ async fn start_search(
     let _ = state.search_gen_tx.send(next_gen);
 
     crawler::spawn_streaming_search(
-        app,
+        on_event,
         next_gen,
         trimmed,
         sources,

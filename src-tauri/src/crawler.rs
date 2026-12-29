@@ -13,7 +13,7 @@ use serde_json::Value;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter};
+use tauri::ipc::Channel;
 use tokio::sync::{watch, Semaphore};
 
 const DEFAULT_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -64,6 +64,7 @@ pub fn encode_q(raw: &str) -> String {
 pub fn parse_episodes(vod_play_url: &str) -> (Vec<String>, Vec<String>) {
     let mut best_eps: Vec<String> = Vec::new();
     let mut best_titles: Vec<String> = Vec::new();
+    let mut best_is_playable = false;
 
     if vod_play_url.is_empty() {
         return (best_eps, best_titles);
@@ -72,26 +73,41 @@ pub fn parse_episodes(vod_play_url: &str) -> (Vec<String>, Vec<String>) {
     for source in vod_play_url.split("$$$") {
         let mut eps = Vec::new();
         let mut titles = Vec::new();
+        let mut direct_count = 0usize;
         for part in source.split('#') {
             if let Some(idx) = part.find('$') {
                 if idx > 0 {
                     let ep_title = part[..idx].trim();
                     let ep_url = part[idx + 1..].trim();
-                    if ep_url.starts_with("http://")
+                    let lower = ep_url.to_lowercase();
+                    let is_direct = lower.contains(".m3u8") || lower.contains(".mp4");
+                    if is_direct
+                        || ep_url.starts_with("http://")
                         || ep_url.starts_with("https://")
-                        || ep_url.contains(".m3u8")
-                        || ep_url.contains(".mp4")
                         || ep_url.contains("/stream")
                     {
+                        if is_direct {
+                            direct_count += 1;
+                        }
                         titles.push(ep_title.to_string());
                         eps.push(ep_url.to_string());
                     }
                 }
             }
         }
-        if eps.len() > best_eps.len() {
+        if eps.is_empty() {
+            continue;
+        }
+        let is_playable = direct_count > 0;
+        let is_better = match (is_playable, best_is_playable) {
+            (true, false) => true,
+            (false, true) => false,
+            _ => eps.len() > best_eps.len(),
+        };
+        if is_better {
             best_eps = eps;
             best_titles = titles;
+            best_is_playable = is_playable;
         }
     }
 
@@ -434,7 +450,7 @@ async fn search_one_site(
                     settings,
                     detected_proxy,
                     &page_url,
-                    Duration::from_secs(8),
+                    Duration::from_secs(5),
                 )
                 .await
                 {
@@ -692,7 +708,7 @@ async fn fetch_special_detail(
 }
 
 pub fn spawn_streaming_search(
-    app: AppHandle,
+    on_event: Channel<SearchStreamEvent>,
     generation: u64,
     query: String,
     sources: Vec<SourceEntry>,
@@ -702,27 +718,21 @@ pub fn spawn_streaming_search(
     detected_proxy: Option<String>,
     gen_rx: watch::Receiver<u64>,
 ) {
-    tokio::spawn(async move {
+    tauri::async_runtime::spawn(async move {
         let total = sources.len();
-        let _ = app.emit(
-            "search:event",
-            SearchStreamEvent::Start {
-                generation,
-                query: query.clone(),
-                total_sources: total,
-            },
-        );
+        let _ = on_event.send(SearchStreamEvent::Start {
+            generation,
+            query: query.clone(),
+            total_sources: total,
+        });
         if total == 0 {
-            let _ = app.emit(
-                "search:event",
-                SearchStreamEvent::Complete {
-                    generation,
-                    total_results: 0,
-                    completed_sources: 0,
-                    total_sources: 0,
-                    cancelled: false,
-                },
-            );
+            let _ = on_event.send(SearchStreamEvent::Complete {
+                generation,
+                total_results: 0,
+                completed_sources: 0,
+                total_sources: 0,
+                cancelled: false,
+            });
             return;
         }
 
@@ -736,7 +746,7 @@ pub fn spawn_streaming_search(
             let sem = sem.clone();
             let http = http.clone();
             let health = health.clone();
-            let app = app.clone();
+            let on_event = on_event.clone();
             let query = query.clone();
             let settings = settings.clone();
             let detected_proxy = detected_proxy.clone();
@@ -745,7 +755,7 @@ pub fn spawn_streaming_search(
             let completed = completed.clone();
             let total_results = total_results.clone();
 
-            handles.push(tokio::spawn(async move {
+            handles.push(tauri::async_runtime::spawn(async move {
                 let _permit = match sem.acquire().await {
                     Ok(p) => p,
                     Err(_) => return,
@@ -783,50 +793,43 @@ pub fn spawn_streaming_search(
                     Ok(items) => {
                         total_results
                             .fetch_add(items.len(), std::sync::atomic::Ordering::SeqCst);
-                        let _ = app.emit(
-                            "search:event",
-                            SearchStreamEvent::SourceResult {
-                                generation,
-                                source: site.key,
-                                source_name: site.name,
-                                results: items,
-                                completed_sources: done,
-                                total_sources: total,
-                            },
-                        );
+                        let _ = on_event.send(SearchStreamEvent::SourceResult {
+                            generation,
+                            source: site.key,
+                            source_name: site.name,
+                            results: items,
+                            completed_sources: done,
+                            total_sources: total,
+                        });
                     }
                     Err(error) => {
-                        let _ = app.emit(
-                            "search:event",
-                            SearchStreamEvent::SourceError {
-                                generation,
-                                source: site.key,
-                                source_name: site.name,
-                                error,
-                                completed_sources: done,
-                                total_sources: total,
-                            },
-                        );
+                        let _ = on_event.send(SearchStreamEvent::SourceError {
+                            generation,
+                            source: site.key,
+                            source_name: site.name,
+                            error,
+                            completed_sources: done,
+                            total_sources: total,
+                        });
                     }
                 }
             }));
         }
 
         for h in handles {
-            let _ = h.await;
+            if h.await.is_err() && *gen_rx.borrow() == generation {
+                completed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
         }
         let cancelled = *gen_rx.borrow() != generation;
         if !cancelled {
-            let _ = app.emit(
-                "search:event",
-                SearchStreamEvent::Complete {
-                    generation,
-                    total_results: total_results.load(std::sync::atomic::Ordering::SeqCst),
-                    completed_sources: completed.load(std::sync::atomic::Ordering::SeqCst),
-                    total_sources: total,
-                    cancelled: false,
-                },
-            );
+            let _ = on_event.send(SearchStreamEvent::Complete {
+                generation,
+                total_results: total_results.load(std::sync::atomic::Ordering::SeqCst),
+                completed_sources: completed.load(std::sync::atomic::Ordering::SeqCst),
+                total_sources: total,
+                cancelled: false,
+            });
         }
     });
 }
@@ -1022,6 +1025,11 @@ mod tests {
         let (eps, titles) = parse_episodes(raw);
         assert_eq!(eps, vec!["https://b.com/1.m3u8", "https://b.com/2.m3u8"]);
         assert_eq!(titles, vec!["第1集", "第2集"]);
+
+        // Prefer direct .m3u8 over /play/ HTML page of equal length
+        let guangsu = "第1集$https://v.gsuus.com/play/abc#第2集$https://v.gsuus.com/play/def$$$第1集$https://v.gsuus.com/play/abc/index.m3u8#第2集$https://v.gsuus.com/play/def/index.m3u8";
+        let (eps2, _) = parse_episodes(guangsu);
+        assert!(eps2.iter().all(|u| u.ends_with(".m3u8")));
     }
 
     #[test]

@@ -1,5 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
-import { listen, UnlistenFn } from '@tauri-apps/api/event';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import type {
   AppStats,
   BgmCalendarDay,
@@ -79,10 +78,11 @@ export const api = {
     invoke<ProbeResultItem[]>('probe_sources_cmd', { query: query ?? null }),
   checkFakeSources: () => invoke<FakeSearchCheckItem[]>('check_fake_sources'),
 
-  startSearch: (query: string) => invoke<number>('start_search', { query }),
+  startSearch: (query: string, onEvent: (ev: SearchStreamEvent) => void) => {
+    const channel = new Channel<SearchStreamEvent>(onEvent);
+    return invoke<number>('start_search', { query, onEvent: channel });
+  },
   cancelSearch: () => invoke<void>('cancel_search'),
-  onSearchEvent: (cb: (ev: SearchStreamEvent) => void): Promise<UnlistenFn> =>
-    listen<SearchStreamEvent>('search:event', (event) => cb(event.payload)),
   getVideoDetail: (sourceKey: string, videoId: string) =>
     invoke<SearchResultItem>('get_video_detail', { sourceKey, videoId }),
 

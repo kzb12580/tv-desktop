@@ -34,21 +34,36 @@ export default function SearchPage({
   const [completedSources, setCompletedSources] = useState(0);
   const [totalSources, setTotalSources] = useState(0);
   const [errorCount, setErrorCount] = useState(0);
+  const [searchError, setSearchError] = useState('');
   const [rawResults, setRawResults] = useState<SearchResultItem[]>([]);
   const [history, setHistory] = useState<string[]>([]);
   const [sortBy, setSortBy] = useState<'sources' | 'year' | 'latency'>('sources');
   const [exactOnly, setExactOnly] = useState(false);
-  const currentGenRef = useRef(0);
+  const activeSearchIdRef = useRef(0);
 
   useEffect(() => {
     api.listSearchHistory().then(setHistory).catch(() => {});
+    return () => {
+      activeSearchIdRef.current += 1;
+      api.cancelSearch().catch(() => {});
+    };
   }, []);
 
-  useEffect(() => {
-    let unlisten: (() => void) | null = null;
-    api
-      .onSearchEvent((ev) => {
-        if (ev.generation !== currentGenRef.current) return;
+  const executeSearch = async (q: string) => {
+    const trimmed = q.trim();
+    if (!trimmed) return;
+    const localSearchId = ++activeSearchIdRef.current;
+    setInput(trimmed);
+    setActiveQuery(trimmed);
+    setRawResults([]);
+    setCompletedSources(0);
+    setTotalSources(0);
+    setErrorCount(0);
+    setSearchError('');
+    setSearching(true);
+    try {
+      await api.startSearch(trimmed, (ev) => {
+        if (localSearchId !== activeSearchIdRef.current) return;
         if (ev.type === 'start') {
           setTotalSources(ev.totalSources);
           setCompletedSources(0);
@@ -69,31 +84,13 @@ export default function SearchPage({
           setTotalSources(ev.totalSources);
           setSearching(false);
         }
-      })
-      .then((fn) => {
-        unlisten = fn;
       });
-    return () => {
-      if (unlisten) unlisten();
-    };
-  }, []);
-
-  const executeSearch = async (q: string) => {
-    const trimmed = q.trim();
-    if (!trimmed) return;
-    setInput(trimmed);
-    setActiveQuery(trimmed);
-    setRawResults([]);
-    setCompletedSources(0);
-    setTotalSources(0);
-    setErrorCount(0);
-    setSearching(true);
-    try {
-      const gen = await api.startSearch(trimmed);
-      currentGenRef.current = gen;
       api.listSearchHistory().then(setHistory).catch(() => {});
-    } catch {
-      setSearching(false);
+    } catch (err) {
+      if (localSearchId === activeSearchIdRef.current) {
+        setSearchError(err instanceof Error ? err.message : String(err));
+        setSearching(false);
+      }
     }
   };
 
@@ -105,7 +102,7 @@ export default function SearchPage({
   }, [initialQuery]);
 
   const handleStop = async () => {
-    currentGenRef.current += 1;
+    activeSearchIdRef.current += 1;
     setSearching(false);
     await api.cancelSearch();
   };
@@ -284,6 +281,13 @@ export default function SearchPage({
             className="h-full bg-gradient-to-r from-cyan-400 to-indigo-400 transition-all duration-200"
             style={{ width: `${pct}%` }}
           />
+        </div>
+      )}
+
+      {/* Error notice */}
+      {searchError && (
+        <div className="rounded-xl p-3.5 bg-rose-500/15 border border-rose-400/30 text-xs text-rose-200">
+          搜索启动失败：{searchError}
         </div>
       )}
 

@@ -190,7 +190,17 @@ pub async fn validate_url_with_dns(raw: &str) -> Result<Url, String> {
 
     let port = parsed.port_or_known_default().unwrap_or(80);
     let host_for_lookup = host.clone();
-    let lookup_res = tokio::net::lookup_host((host_for_lookup.as_str(), port)).await;
+    let lookup_res = match tokio::time::timeout(
+        Duration::from_secs(4),
+        tokio::net::lookup_host((host_for_lookup.as_str(), port)),
+    )
+    .await
+    {
+        Ok(res) => res,
+        Err(_) => {
+            return Err(format!("DNS resolution timeout for {host}"));
+        }
+    };
     let check_res: Result<(), String> = match lookup_res {
         Ok(addrs) => {
             let addrs: Vec<_> = addrs.collect();
