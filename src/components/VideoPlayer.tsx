@@ -60,8 +60,8 @@ interface VideoPlayerProps {
 function formatLevels(levels: Level[]): QualityOption[] {
   const mapped: QualityOption[] = levels.map((lvl, idx) => {
     const label =
-      lvl.height > 0
-        ? formatResolutionLabel(lvl.height)
+      lvl.height > 0 || lvl.width > 0
+        ? formatResolutionLabel(lvl.height, lvl.width)
         : lvl.bitrate > 0
         ? `${(lvl.bitrate / 1_000_000).toFixed(1)} Mbps`
         : `线路 ${idx + 1}`;
@@ -140,8 +140,8 @@ const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(function Vid
       const label =
         levelIndex === -1
           ? '自动'
-          : hls.levels[levelIndex]?.height
-          ? formatResolutionLabel(hls.levels[levelIndex].height)
+          : hls.levels[levelIndex]?.height || hls.levels[levelIndex]?.width
+          ? formatResolutionLabel(hls.levels[levelIndex].height, hls.levels[levelIndex].width)
           : `画质 ${levelIndex + 1}`;
       qualitiesCbRef.current?.(formatLevels(hls.levels), levelIndex);
       art.notice.show = `清晰度：${label}`;
@@ -246,7 +246,7 @@ const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(function Vid
         }
       }
       const levelLabel =
-        activeLevelLabel || (h > 0 ? formatResolutionLabel(h) : '');
+        activeLevelLabel || (h > 0 || w > 0 ? formatResolutionLabel(h, w) : '');
       statsCbRef.current?.({
         width: w,
         height: h,
@@ -368,8 +368,8 @@ const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(function Vid
 
             hls.on(Hls.Events.LEVEL_SWITCHED, (_ev, data) => {
               const lvl = hls?.levels[data.level];
-              if (lvl && lvl.height > 0) {
-                activeLevelLabel = formatResolutionLabel(lvl.height);
+              if (lvl && (lvl.height > 0 || lvl.width > 0)) {
+                activeLevelLabel = formatResolutionLabel(lvl.height, lvl.width);
               }
               emitStats(art);
             });

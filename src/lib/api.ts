@@ -195,6 +195,11 @@ export const api = {
 
   getAppStats: () => invoke<AppStats>('get_app_stats'),
   openDataDir: () => invoke<void>('open_data_dir'),
+  probeSourceResolutions: (items: Array<{ id: string; url: string }>) =>
+    invoke<Array<{ id: string; width: number; height: number; label: string }>>(
+      'probe_source_resolutions',
+      { items }
+    ),
 };
 
 export function formatSeconds(sec: number): string {

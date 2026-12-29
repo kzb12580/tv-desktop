@@ -99,6 +99,7 @@ export default function PlayPage({
   const [currentQuality, setCurrentQuality] = useState(-1);
   const [stats, setStats] = useState<PlayerStats | null>(null);
   const [subtitleName, setSubtitleName] = useState('');
+  const [sourceResMap, setSourceResMap] = useState<Record<string, string>>({});
 
   const [playerError, setPlayerError] = useState('');
   const [lastTime, setLastTime] = useState(initialTime);
@@ -127,6 +128,43 @@ export default function PlayPage({
       setOutroSec(cfg?.outroSec || 0);
     });
   }, [activeSource.source, activeSource.id]);
+
+  // Background probe real resolution (540P / 720P / 1080P / 4K) for every switchable source
+  useEffect(() => {
+    let active = true;
+    const items = group.sources
+      .map((src) => ({
+        id: `${src.source}+${src.id}`,
+        url: src.episodes[0] || '',
+      }))
+      .filter((it) => it.url.toLowerCase().includes('.m3u8'));
+    if (items.length === 0) return;
+    api
+      .probeSourceResolutions(items)
+      .then((res) => {
+        if (!active) return;
+        setSourceResMap((prev) => {
+          const next = { ...prev };
+          for (const r of res) {
+            if (r.label) next[r.id] = r.label;
+          }
+          return next;
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [group.sources]);
+
+  // Authoritative update from active video decoder when playback metadata arrives
+  useEffect(() => {
+    if (!stats?.levelLabel) return;
+    const key = `${activeSource.source}+${activeSource.id}`;
+    setSourceResMap((prev) =>
+      prev[key] === stats.levelLabel ? prev : { ...prev, [key]: stats.levelLabel }
+    );
+  }, [stats?.levelLabel, activeSource.source, activeSource.id]);
 
   const rawEpUrl = activeSource.episodes[epIndex] || '';
   const playUrl = useMemo(
@@ -734,20 +772,39 @@ export default function PlayPage({
                   {group.sources.length} 个源
                 </span>
               </h2>
-              <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pr-1">
+              <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pr-1">
                 {group.sources.map((src) => {
+                  const key = `${src.source}+${src.id}`;
                   const selected =
                     src.source === activeSource.source && src.id === activeSource.id;
+                  const resLabel = sourceResMap[key];
+                  const isHighRes =
+                    resLabel === '1080P' || resLabel === '2K' || resLabel === '4K';
                   return (
                     <button
-                      key={`${src.source}+${src.id}`}
+                      key={key}
                       onClick={() => handleSwitchSource(src)}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium num-tabular ${
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium num-tabular flex items-center gap-1.5 ${
                         selected ? 'glass-control glass-control-active' : 'glass-control text-slate-300'
                       }`}
                     >
-                      {src.sourceName}
-                      {src.latencyMs > 0 ? ` · ${src.latencyMs}ms` : ''}
+                      <span>{src.sourceName}</span>
+                      {resLabel && (
+                        <span
+                          className={
+                            isHighRes
+                              ? 'accent-text font-semibold'
+                              : resLabel === '720P'
+                              ? 'text-slate-200 font-medium'
+                              : 'text-slate-400'
+                          }
+                        >
+                          {resLabel}
+                        </span>
+                      )}
+                      {src.latencyMs > 0 && (
+                        <span className="text-slate-400">{src.latencyMs}ms</span>
+                      )}
                     </button>
                   );
                 })}

@@ -5,6 +5,7 @@ mod metadata;
 mod models;
 mod net;
 mod proxy_server;
+mod resolution;
 mod source_health;
 mod ssrf;
 
@@ -504,6 +505,15 @@ fn delete_skip_config(
 }
 
 #[tauri::command]
+async fn probe_source_resolutions(
+    state: State<'_, AppState>,
+    items: Vec<resolution::ResolutionProbeInput>,
+) -> Result<Vec<resolution::ResolutionProbeOutput>, String> {
+    let settings = state.db.get_settings()?;
+    Ok(resolution::probe_batch(items, state.http.clone(), settings).await)
+}
+
+#[tauri::command]
 fn get_app_stats(state: State<'_, AppState>) -> Result<AppStats, String> {
     let sources = state.db.list_sources()?;
     let enabled_sources = sources.iter().filter(|s| !s.disabled).count();
@@ -621,6 +631,7 @@ pub fn run() {
             delete_skip_config,
             get_app_stats,
             open_data_dir,
+            probe_source_resolutions,
         ])
         .run(tauri::generate_context!())
         .expect("error while running vpsmootv desktop");

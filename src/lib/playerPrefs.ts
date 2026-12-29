@@ -55,13 +55,14 @@ export function convertSubtitleToVtt(raw: string, filename: string): string {
   return `WEBVTT\n\n${body}`;
 }
 
-export function formatResolutionLabel(height: number): string {
-  if (height >= 2000) return '4K';
-  if (height >= 1400) return '2K';
-  if (height >= 1000) return '1080P';
-  if (height >= 700) return '720P';
-  if (height >= 500) return '540P';
-  if (height >= 450) return '480P';
+export function formatResolutionLabel(height: number, width = 0): string {
+  if (width >= 3600 || height >= 2000) return '4K';
+  if (width >= 2400 || height >= 1400) return '2K';
+  if (width >= 1800 || height >= 1000) return '1080P';
+  if (width >= 1200 || height >= 700) return '720P';
+  if (width >= 900 || height >= 500) return '540P';
+  if (width >= 760 || height >= 440) return '480P';
+  if (width >= 580 || height >= 330) return '360P';
   if (height > 0) return `${height}P`;
   return '标清';
 }
