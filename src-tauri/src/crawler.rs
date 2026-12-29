@@ -1069,4 +1069,13 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].key, "k1");
     }
+
+    #[test]
+    fn watch_send_replace_updates_without_active_receivers() {
+        let (tx, _) = watch::channel(0u64);
+        let next = *tx.borrow() + 1;
+        tx.send_replace(next);
+        let rx = tx.subscribe();
+        assert_eq!(*rx.borrow(), 1);
+    }
 }

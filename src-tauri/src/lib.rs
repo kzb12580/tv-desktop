@@ -288,7 +288,7 @@ async fn start_search(
     };
 
     let next_gen = *state.search_gen_tx.borrow() + 1;
-    let _ = state.search_gen_tx.send(next_gen);
+    state.search_gen_tx.send_replace(next_gen);
 
     crawler::spawn_streaming_search(
         on_event,
@@ -307,7 +307,7 @@ async fn start_search(
 #[tauri::command]
 fn cancel_search(state: State<'_, AppState>) {
     let next_gen = *state.search_gen_tx.borrow() + 1;
-    let _ = state.search_gen_tx.send(next_gen);
+    state.search_gen_tx.send_replace(next_gen);
 }
 
 #[tauri::command]
