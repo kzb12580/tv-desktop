@@ -1,6 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Sidebar from '@/components/Sidebar';
+import SkinBackdrop from '@/components/SkinBackdrop';
+import SkinDrawer from '@/components/SkinDrawer';
 import { api, getRuntimeInfo } from '@/lib/api';
+import {
+  ACCENT_OPTIONS,
+  DEFAULT_SKIN,
+  applySkinTokens,
+  clearCustomWallpaperBlob,
+  loadCustomWallpaperBlob,
+  loadSkinSettings,
+  saveCustomWallpaperBlob,
+  saveSkinSettings,
+  type SkinSettings,
+} from '@/lib/skin';
 import ExplorePage from '@/pages/ExplorePage';
 import HomePage from '@/pages/HomePage';
 import LibraryPage from '@/pages/LibraryPage';
@@ -37,6 +50,11 @@ export default function App() {
   const [sourceCount, setSourceCount] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
 
+  const [skin, setSkin] = useState<SkinSettings>(() => loadSkinSettings());
+  const [customImageUrl, setCustomImageUrl] = useState<string | null>(null);
+  const [skinDrawerOpen, setSkinDrawerOpen] = useState(false);
+  const customUrlRef = useRef<string | null>(null);
+
   const [playCtx, setPlayCtx] = useState<{
     group: AggregatedVideo;
     source: SearchResultItem;
@@ -44,6 +62,36 @@ export default function App() {
     time: number;
   } | null>(null);
   const [toast, setToast] = useState('');
+
+  const setManagedCustomUrl = (blob: Blob | null) => {
+    if (customUrlRef.current) {
+      URL.revokeObjectURL(customUrlRef.current);
+      customUrlRef.current = null;
+    }
+    if (blob) {
+      const url = URL.createObjectURL(blob);
+      customUrlRef.current = url;
+      setCustomImageUrl(url);
+    } else {
+      setCustomImageUrl(null);
+    }
+  };
+
+  useEffect(() => {
+    applySkinTokens(skin);
+    saveSkinSettings(skin);
+  }, [skin]);
+
+  useEffect(() => {
+    loadCustomWallpaperBlob().then((blob) => {
+      if (blob) setManagedCustomUrl(blob);
+    });
+    return () => {
+      if (customUrlRef.current) {
+        URL.revokeObjectURL(customUrlRef.current);
+      }
+    };
+  }, []);
 
   const refreshSourceCount = async () => {
     try {
@@ -60,9 +108,40 @@ export default function App() {
     refreshSourceCount();
   }, []);
 
+  const updateSkin = (patch: Partial<SkinSettings>) => {
+    setSkin((prev) => ({ ...prev, ...patch }));
+  };
+
+  const handleUploadWallpaper = async (file: File) => {
+    await saveCustomWallpaperBlob(file);
+    setManagedCustomUrl(file);
+    setSkin((prev) => ({
+      ...prev,
+      mode: 'custom',
+      customName: file.name,
+      bgDim: prev.bgDim < 0.2 ? 0.36 : prev.bgDim,
+    }));
+  };
+
+  const handleClearWallpaper = async () => {
+    await clearCustomWallpaperBlob();
+    setManagedCustomUrl(null);
+    setSkin((prev) => ({
+      ...prev,
+      mode: 'preset',
+      customName: '',
+    }));
+  };
+
+  const handleResetSkin = async () => {
+    await clearCustomWallpaperBlob();
+    setManagedCustomUrl(null);
+    setSkin(DEFAULT_SKIN);
+  };
+
   const flash = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast((c) => (c === msg ? '' : c)), 3500);
+    window.setTimeout(() => setToast((c) => (c === msg ? '' : c)), 3000);
   };
 
   const handleSearch = (query: string) => {
@@ -105,80 +184,100 @@ export default function App() {
     }
   };
 
+  const accentHex =
+    ACCENT_OPTIONS.find((a) => a.id === skin.accent)?.hex || ACCENT_OPTIONS[0].hex;
+
   return (
-    <div className="h-screen w-screen flex overflow-hidden bg-surface-950 text-slate-100">
-      <Sidebar
-        active={route}
-        collapsed={collapsed}
-        onToggleCollapse={() => setCollapsed((v) => !v)}
-        onNavigate={(next) => {
-          setPrevRoute(route);
-          setRoute(next);
-        }}
-        sourceCount={sourceCount}
-        adultFilterEnabled={settings.adultFilterEnabled}
+    <div className="h-screen w-screen flex overflow-hidden relative text-slate-100">
+      <SkinBackdrop skin={skin} customImageUrl={customImageUrl} />
+
+      <div className="relative z-10 flex w-full h-full overflow-hidden">
+        <Sidebar
+          active={route}
+          collapsed={collapsed}
+          onToggleCollapse={() => setCollapsed((v) => !v)}
+          onNavigate={(next) => {
+            setPrevRoute(route);
+            setRoute(next);
+          }}
+          onOpenSkin={() => setSkinDrawerOpen(true)}
+          sourceCount={sourceCount}
+        />
+
+        <main className="flex-1 min-w-0 h-full overflow-hidden relative">
+          {toast && (
+            <div className="fixed top-5 right-6 z-50 px-4 py-2.5 rounded-xl glass-sidebar text-xs text-slate-100 shadow-2xl">
+              {toast}
+            </div>
+          )}
+
+          {route === 'home' && (
+            <HomePage
+              runtime={runtime}
+              sourceCount={sourceCount}
+              onSearch={handleSearch}
+              onResume={handleResume}
+              onNavigate={setRoute}
+            />
+          )}
+
+          {(route === 'movie' || route === 'tv' || route === 'anime' || route === 'show') && (
+            <ExplorePage key={route} mode={route} runtime={runtime} onSearch={handleSearch} />
+          )}
+
+          {route === 'search' && (
+            <SearchPage
+              initialQuery={searchQuery}
+              runtime={runtime}
+              settings={settings}
+              onPlay={handlePlay}
+              onOpenSettings={() => setRoute('settings')}
+            />
+          )}
+
+          {route === 'play' && playCtx && (
+            <PlayPage
+              group={playCtx.group}
+              initialSource={playCtx.source}
+              initialEpisodeIndex={playCtx.epIndex}
+              initialTime={playCtx.time}
+              runtime={runtime}
+              settings={settings}
+              accentColor={accentHex}
+              onBack={() => setRoute(prevRoute === 'play' ? 'search' : prevRoute)}
+            />
+          )}
+
+          {route === 'library' && (
+            <LibraryPage
+              runtime={runtime}
+              onResume={handleResume}
+              onSearch={handleSearch}
+            />
+          )}
+
+          {route === 'settings' && (
+            <SettingsPage
+              runtime={runtime}
+              settings={settings}
+              onSettingsChanged={setSettings}
+              onSourcesChanged={refreshSourceCount}
+              onOpenSkin={() => setSkinDrawerOpen(true)}
+            />
+          )}
+        </main>
+      </div>
+
+      <SkinDrawer
+        open={skinDrawerOpen}
+        skin={skin}
+        hasCustomImage={Boolean(customImageUrl)}
+        onClose={() => setSkinDrawerOpen(false)}
+        onUpdate={updateSkin}
+        onUploadImage={handleUploadWallpaper}
+        onClearCustomImage={handleClearWallpaper}
+        onReset={handleResetSkin}
       />
-
-      <main className="flex-1 min-w-0 h-full overflow-hidden relative">
-        {toast && (
-          <div className="fixed top-4 right-5 z-50 px-4 py-2 rounded-xl bg-surface-900/95 border border-cyan-400/35 text-xs text-cyan-200 shadow-lg">
-            {toast}
-          </div>
-        )}
-
-        {route === 'home' && (
-          <HomePage
-            runtime={runtime}
-            sourceCount={sourceCount}
-            onSearch={handleSearch}
-            onResume={handleResume}
-            onNavigate={setRoute}
-          />
-        )}
-
-        {(route === 'movie' || route === 'tv' || route === 'anime' || route === 'show') && (
-          <ExplorePage key={route} mode={route} runtime={runtime} onSearch={handleSearch} />
-        )}
-
-        {route === 'search' && (
-          <SearchPage
-            initialQuery={searchQuery}
-            runtime={runtime}
-            settings={settings}
-            onPlay={handlePlay}
-            onOpenSettings={() => setRoute('settings')}
-          />
-        )}
-
-        {route === 'play' && playCtx && (
-          <PlayPage
-            group={playCtx.group}
-            initialSource={playCtx.source}
-            initialEpisodeIndex={playCtx.epIndex}
-            initialTime={playCtx.time}
-            runtime={runtime}
-            settings={settings}
-            onBack={() => setRoute(prevRoute === 'play' ? 'search' : prevRoute)}
-          />
-        )}
-
-        {route === 'library' && (
-          <LibraryPage
-            runtime={runtime}
-            onResume={handleResume}
-            onSearch={handleSearch}
-          />
-        )}
-
-        {route === 'settings' && (
-          <SettingsPage
-            runtime={runtime}
-            settings={settings}
-            onSettingsChanged={setSettings}
-            onSourcesChanged={refreshSourceCount}
-          />
-        )}
-      </main>
     </div>
   );
 }

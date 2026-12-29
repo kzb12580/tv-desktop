@@ -10,6 +10,7 @@ import {
   Globe,
   Info,
   Loader2,
+  Palette,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -38,6 +39,7 @@ interface SettingsPageProps {
   settings: Settings;
   onSettingsChanged: (next: Settings) => void;
   onSourcesChanged: () => void;
+  onOpenSkin: () => void;
 }
 
 export default function SettingsPage({
@@ -45,6 +47,7 @@ export default function SettingsPage({
   settings,
   onSettingsChanged,
   onSourcesChanged,
+  onOpenSkin,
 }: SettingsPageProps) {
   const [draft, setDraft] = useState<Settings>(settings);
   const [subUrl, setSubUrl] = useState(settings.subscriptionUrl || '');
@@ -308,13 +311,20 @@ export default function SettingsPage({
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-4">
+      <div className="glass-panel rounded-2xl px-5 py-4 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-white">设置与视频源管理</h1>
+          <h1 className="text-xl font-semibold text-white tracking-tight">设置与视频源管理</h1>
           <p className="text-xs text-slate-400 mt-1">
             所有配置与观影记录均保存在本地 SQLite 数据库中，无需 VPS 或 Redis。
           </p>
         </div>
+        <button
+          onClick={onOpenSkin}
+          className="h-9 px-3.5 rounded-xl glass-control text-xs font-medium flex items-center gap-1.5"
+        >
+          <Palette className="w-3.5 h-3.5 accent-text" />
+          皮肤与毛玻璃
+        </button>
       </div>
 
       {/* 1. Network & Auto Proxy Detection */}
@@ -340,10 +350,10 @@ export default function SettingsPage({
             <button
               key={mode}
               onClick={() => persistSettings({ ...draft, proxyMode: mode })}
-              className={`text-left p-3.5 rounded-xl border transition ${
+              className={`text-left p-3.5 rounded-xl border transition-[background-color,border-color] duration-150 ${
                 draft.proxyMode === mode
-                  ? 'bg-cyan-500/15 border-cyan-400/45 text-white'
-                  : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                  ? 'glass-control-active text-white'
+                  : 'glass-control text-slate-300'
               }`}
             >
               <div className="text-xs font-semibold">{title}</div>
@@ -398,7 +408,7 @@ export default function SettingsPage({
                 onChange={(e) =>
                   persistSettings({ ...draft, proxyForVideo: e.target.checked })
                 }
-                className="accent-cyan-400"
+                className="accent-[var(--accent)]"
               />
               视频流也走代理
             </label>
@@ -411,7 +421,7 @@ export default function SettingsPage({
             <button
               onClick={handleTestProxy}
               disabled={testingProxy}
-              className="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/35 text-cyan-200 flex items-center gap-1.5 transition"
+              className="px-3 py-1.5 rounded-xl glass-control glass-control-active flex items-center gap-1.5"
             >
               {testingProxy && <Loader2 className="w-3 h-3 animate-spin" />}
               测试连通性
@@ -458,7 +468,7 @@ export default function SettingsPage({
               value={subUrl}
               onChange={(e) => setSubUrl(e.target.value)}
               placeholder="粘贴订阅 JSON 地址（默认隐藏，点右侧眼睛可查看）"
-              className="w-full h-9 pl-3 pr-9 rounded-lg bg-surface-950 border border-white/15 text-xs text-white focus:border-cyan-400/60 focus:outline-none"
+              className="w-full h-9 pl-3 pr-9 rounded-xl glass-input text-xs"
             />
             <button
               type="button"
@@ -476,7 +486,7 @@ export default function SettingsPage({
           <button
             onClick={handleFetchSub}
             disabled={fetchingSub}
-            className="h-9 px-4 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-500 text-slate-950 font-semibold text-xs flex items-center gap-1.5 disabled:opacity-50"
+            className="h-9 px-4 rounded-xl accent-btn text-xs flex items-center gap-1.5 disabled:opacity-50"
           >
             {fetchingSub ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -758,7 +768,7 @@ export default function SettingsPage({
               onChange={(e) =>
                 persistSettings({ ...draft, adultFilterEnabled: e.target.checked })
               }
-              className="w-4 h-4 accent-emerald-400"
+              className="w-4 h-4 accent-[var(--accent)]"
             />
           </label>
 
@@ -775,7 +785,7 @@ export default function SettingsPage({
               onChange={(e) =>
                 persistSettings({ ...draft, useLocalRelay: e.target.checked })
               }
-              className="w-4 h-4 accent-cyan-400"
+              className="w-4 h-4 accent-[var(--accent)]"
             />
           </label>
 
@@ -848,7 +858,7 @@ export default function SettingsPage({
           关于与原作者致谢
         </h2>
         <p>
-          <b>VPSMoonTV Desktop</b> v{runtime?.version || '1.0.0'} — 基于 Tauri 2 + Rust 重构的 Windows 本地桌面端聚合播放器，彻底脱离 VPS / Docker / Redis。
+          <b>VPSMoonTV Desktop</b> v{runtime?.version || '1.1.0'} — 基于 Tauri 2 + Rust 重构的 Windows 本地桌面端聚合播放器，彻底脱离 VPS / Docker / Redis。
         </p>
         <p className="text-slate-400">
           本项目基于{' '}

@@ -4,6 +4,7 @@ import {
   Clover,
   Film,
   Home,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
@@ -17,8 +18,8 @@ interface SidebarProps {
   collapsed: boolean;
   onToggleCollapse: () => void;
   onNavigate: (route: PageRoute) => void;
+  onOpenSkin: () => void;
   sourceCount: number;
-  adultFilterEnabled: boolean;
 }
 
 const NAV_ITEMS: Array<{ id: PageRoute; label: string; icon: typeof Home }> = [
@@ -37,38 +38,34 @@ export default function Sidebar({
   collapsed,
   onToggleCollapse,
   onNavigate,
+  onOpenSkin,
   sourceCount,
-  adultFilterEnabled,
 }: SidebarProps) {
   return (
     <aside
-      className={`glass-sidebar flex flex-col h-full shrink-0 transition-all duration-200 ${
-        collapsed ? 'w-[68px]' : 'w-[224px]'
+      className={`glass-sidebar m-3 mr-0 rounded-2xl flex flex-col shrink-0 transition-[width] duration-200 ${
+        collapsed ? 'w-[68px]' : 'w-[216px]'
       }`}
+      style={{ transitionTimingFunction: 'var(--ease-ui)' }}
     >
       {/* Brand header */}
-      <div className="h-16 px-3 flex items-center justify-between border-b border-white/5">
+      <div className="h-16 px-3.5 flex items-center justify-between border-b border-white/[0.06]">
         {!collapsed && (
           <div className="flex items-center gap-2.5 min-w-0">
             <img
               src="/logo.png"
               alt="VPSMoonTV"
-              className="w-8 h-8 rounded-lg shrink-0 object-contain"
+              className="w-8 h-8 rounded-xl shrink-0 object-contain ring-1 ring-white/15"
             />
-            <div className="min-w-0">
-              <div className="font-semibold text-sm text-white truncate tracking-wide">
-                VPSMoonTV
-              </div>
-              <div className="text-[10px] text-cyan-300/80 tracking-wider uppercase">
-                Desktop · Rust
-              </div>
-            </div>
+            <span className="font-semibold text-[15px] text-white truncate tracking-tight">
+              VPSMoonTV
+            </span>
           </div>
         )}
         <button
           onClick={onToggleCollapse}
           title={collapsed ? '展开侧栏' : '收起侧栏'}
-          className={`w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 transition ${
+          className={`w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/[0.07] ${
             collapsed ? 'mx-auto' : ''
           }`}
         >
@@ -84,23 +81,31 @@ export default function Sidebar({
       <nav className="flex-1 p-2.5 space-y-1 overflow-y-auto">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
-          const isActive = active === item.id || (active === 'play' && item.id === 'search');
+          const isActive =
+            active === item.id || (active === 'play' && item.id === 'search');
           return (
             <button
               key={item.id}
               onClick={() => onNavigate(item.id)}
               title={collapsed ? item.label : undefined}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
+              className={`relative w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-medium transition-[background-color,color,border-color,box-shadow] duration-150 ${
                 collapsed ? 'justify-center px-0' : ''
               } ${
                 isActive
-                  ? 'bg-gradient-to-r from-cyan-500/20 to-indigo-500/20 text-white border border-cyan-400/25 shadow-sm shadow-cyan-500/10'
-                  : 'text-slate-300/85 hover:text-white hover:bg-white/5 border border-transparent'
+                  ? 'glass-control-active border'
+                  : 'text-slate-300/80 hover:text-white hover:bg-white/[0.05] border border-transparent'
               }`}
             >
+              {isActive && !collapsed && (
+                <span
+                  aria-hidden="true"
+                  className="absolute left-0 top-2.5 bottom-2.5 w-[2.5px] rounded-full"
+                  style={{ background: 'var(--accent)' }}
+                />
+              )}
               <Icon
                 className={`w-4 h-4 shrink-0 ${
-                  isActive ? 'text-cyan-300' : 'text-slate-400'
+                  isActive ? 'accent-text' : 'text-slate-400'
                 }`}
               />
               {!collapsed && <span className="truncate">{item.label}</span>}
@@ -109,27 +114,28 @@ export default function Sidebar({
         })}
       </nav>
 
-      {/* Bottom status badge */}
-      {!collapsed && (
-        <div className="p-3 border-t border-white/5 space-y-1.5 text-[11px] text-slate-400">
-          <div className="flex items-center justify-between">
-            <span>已接入源</span>
+      {/* Bottom quick skin trigger & source count */}
+      <div className="p-2.5 border-t border-white/[0.06] space-y-1.5">
+        <button
+          onClick={onOpenSkin}
+          title="外观与换肤"
+          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl glass-control text-xs font-medium ${
+            collapsed ? 'justify-center px-0' : ''
+          }`}
+        >
+          <Palette className="w-4 h-4 accent-text shrink-0" />
+          {!collapsed && (
+            <span className="flex-1 text-left truncate">皮肤与毛玻璃</span>
+          )}
+        </button>
+
+        {!collapsed && (
+          <div className="px-3 pt-1 flex items-center justify-between text-[11px] text-slate-400 num-tabular">
+            <span>可用视频源</span>
             <span className="text-slate-200 font-medium">{sourceCount} 个</span>
           </div>
-          <div className="flex items-center justify-between">
-            <span>成人过滤</span>
-            <span
-              className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
-                adultFilterEnabled
-                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/25'
-                  : 'bg-amber-500/15 text-amber-300 border border-amber-500/25'
-              }`}
-            >
-              {adultFilterEnabled ? '已开启' : '已关闭'}
-            </span>
-          </div>
-        </div>
-      )}
+        )}
+      </div>
     </aside>
   );
 }

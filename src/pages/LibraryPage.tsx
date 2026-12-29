@@ -29,30 +29,26 @@ export default function LibraryPage({
   }, []);
 
   return (
-    <div className="h-full overflow-y-auto px-7 py-6 space-y-5">
-      <div className="flex items-center justify-between gap-4">
+    <div className="h-full overflow-y-auto px-7 py-6 space-y-5 pb-10">
+      <div className="glass-panel rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-2">
           <button
             onClick={() => setTab('history')}
-            className={`px-4 py-2 rounded-xl text-sm font-medium flex items-center gap-2 transition border ${
-              tab === 'history'
-                ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/35'
-                : 'bg-white/5 text-slate-300 border-white/10 hover:bg-white/10'
+            className={`px-4 py-2 rounded-xl text-[13px] font-medium flex items-center gap-2 num-tabular ${
+              tab === 'history' ? 'glass-control glass-control-active' : 'glass-control text-slate-300'
             }`}
           >
             <Clock className="w-4 h-4" />
-            观看历史 ({records.length})
+            观看历史（{records.length}）
           </button>
           <button
             onClick={() => setTab('favorites')}
-            className={`px-4 py-2 rounded-xl text-sm font-medium flex items-center gap-2 transition border ${
-              tab === 'favorites'
-                ? 'bg-rose-500/20 text-rose-200 border-rose-400/35'
-                : 'bg-white/5 text-slate-300 border-white/10 hover:bg-white/10'
+            className={`px-4 py-2 rounded-xl text-[13px] font-medium flex items-center gap-2 num-tabular ${
+              tab === 'favorites' ? 'glass-control glass-control-active' : 'glass-control text-slate-300'
             }`}
           >
             <Heart className="w-4 h-4" />
-            我的收藏 ({favorites.length})
+            我的收藏（{favorites.length}）
           </button>
         </div>
 
@@ -66,7 +62,7 @@ export default function LibraryPage({
               setFavorites([]);
             }
           }}
-          className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-rose-500/15 border border-white/10 hover:border-rose-400/30 text-xs text-slate-300 hover:text-rose-200 flex items-center gap-1.5 transition"
+          className="px-3 py-1.5 rounded-xl glass-control hover:text-rose-300 text-xs flex items-center gap-1.5"
         >
           <Trash2 className="w-3.5 h-3.5" />
           清空当前列表
@@ -75,7 +71,7 @@ export default function LibraryPage({
 
       {tab === 'history' ? (
         records.length === 0 ? (
-          <div className="glass-panel rounded-2xl p-12 text-center text-sm text-slate-400">
+          <div className="glass-panel rounded-2xl p-12 text-center text-[13px] text-slate-400">
             暂无观看历史
           </div>
         ) : (
@@ -102,7 +98,7 @@ export default function LibraryPage({
                         prev.filter((x) => !(x.source === rec.source && x.videoId === rec.videoId))
                       );
                     }}
-                    className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-surface-900 border border-white/15 text-slate-300 hover:text-rose-400 flex items-center justify-center opacity-0 group-hover/item:opacity-100 transition"
+                    className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full glass-sidebar text-slate-300 hover:text-rose-300 flex items-center justify-center opacity-0 group-hover/item:opacity-100 transition-opacity"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -112,7 +108,7 @@ export default function LibraryPage({
           </div>
         )
       ) : favorites.length === 0 ? (
-        <div className="glass-panel rounded-2xl p-12 text-center text-sm text-slate-400">
+        <div className="glass-panel rounded-2xl p-12 text-center text-[13px] text-slate-400">
           暂无收藏影片
         </div>
       ) : (
@@ -135,7 +131,7 @@ export default function LibraryPage({
                     prev.filter((x) => !(x.source === fav.source && x.videoId === fav.videoId))
                   );
                 }}
-                className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-surface-900 border border-white/15 text-slate-300 hover:text-rose-400 flex items-center justify-center opacity-0 group-hover/item:opacity-100 transition"
+                className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full glass-sidebar text-slate-300 hover:text-rose-300 flex items-center justify-center opacity-0 group-hover/item:opacity-100 transition-opacity"
               >
                 <X className="w-3.5 h-3.5" />
               </button>

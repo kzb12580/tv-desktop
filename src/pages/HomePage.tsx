@@ -1,4 +1,4 @@
-import { ArrowRight, Clock, Film, PlayCircle, Search, Settings, Sparkles, X } from 'lucide-react';
+import { ArrowRight, Clock, Search, Settings, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import PosterCard from '@/components/PosterCard';
 import { api, formatSeconds } from '@/lib/api';
@@ -62,7 +62,7 @@ export default function HomePage({
         s.status === 'rejected' &&
         b.status === 'rejected'
       ) {
-        setMetaError('推荐榜单暂未连通，可在「设置与源」中开启自动检测代理或填写本地代理地址。');
+        setMetaError('推荐榜单暂未连通，可在「设置与源」中检查自动代理设置。');
       }
       setLoading(false);
     });
@@ -87,87 +87,78 @@ export default function HomePage({
   };
 
   return (
-    <div className="h-full overflow-y-auto px-7 py-6 space-y-8">
-      {/* Hero Search Banner */}
-      <section className="glass-panel rounded-3xl p-7 relative overflow-hidden">
-        <div className="absolute -right-12 -top-12 w-60 h-60 rounded-full bg-cyan-500/15 blur-3xl pointer-events-none" />
-        <div className="absolute -left-10 -bottom-16 w-60 h-60 rounded-full bg-indigo-500/15 blur-3xl pointer-events-none" />
-        <div className="relative z-10 max-w-2xl">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-cyan-500/10 border border-cyan-400/20 text-cyan-300 text-xs mb-3">
-            <Sparkles className="w-3.5 h-3.5" />
-            本地 Rust 聚合引擎 · 零 VPS · 智能代理回退
-          </div>
-          <h1 className="text-2xl font-bold text-white tracking-tight">
-            想看什么，直接搜
+    <div className="h-full overflow-y-auto px-7 py-6 space-y-8 pb-10">
+      {/* Minimal Open Search Masthead (no heavy boxed hero banner) */}
+      <section className="glass-panel rounded-3xl px-7 py-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold text-white tracking-tight">
+            探索与即时搜索
           </h1>
-          <p className="text-sm text-slate-400 mt-1.5">
-            多源并发流式聚合，内置本地安全转发、自动熔断与成人内容过滤。
+          <p className="text-[13px] text-slate-400 mt-1">
+            多源并发聚合检索，支持自定义壁纸与倍速清晰度播放。
           </p>
-
-          <form onSubmit={handleSubmit} className="mt-5 flex gap-2.5">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="输入片名、剧集、动漫或综艺关键词..."
-                className="w-full h-11 pl-10 pr-4 rounded-xl bg-surface-950/75 border border-white/15 focus:border-cyan-400/60 focus:outline-none text-sm text-white placeholder:text-slate-500"
-              />
-            </div>
-            <button
-              type="submit"
-              className="h-11 px-5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-slate-950 font-semibold text-sm flex items-center gap-1.5 transition shrink-0"
-            >
-              搜索
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </form>
         </div>
+
+        <form onSubmit={handleSubmit} className="flex gap-2.5 w-full lg:max-w-lg shrink-0">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="输入片名、剧集、动漫或综艺..."
+              className="w-full h-11 pl-10 pr-4 rounded-xl glass-input text-[13px] placeholder:text-slate-500"
+            />
+          </div>
+          <button
+            type="submit"
+            className="h-11 px-5 rounded-xl accent-btn text-[13px] flex items-center gap-1.5 shrink-0"
+          >
+            搜索
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </form>
       </section>
 
-      {/* No sources onboarding banner */}
+      {/* No sources onboarding notice */}
       {sourceCount === 0 && (
-        <div className="rounded-2xl p-4 bg-amber-500/10 border border-amber-400/25 flex items-center justify-between gap-4">
+        <div className="glass-panel-subtle rounded-2xl p-4 border-amber-400/25 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <Settings className="w-5 h-5 text-amber-300 shrink-0" />
             <div>
-              <div className="text-sm font-medium text-amber-200">
-                尚未配置视频源
-              </div>
-              <div className="text-xs text-amber-200/75 mt-0.5">
-                本客户端不内置任何第三方片源。请前往「设置与源」导入订阅链接（兼容 LunaTV / MoonTV / VPSMoonTV 格式）或本地 JSON 文件。
+              <div className="text-[13px] font-medium text-amber-100">尚未配置视频源</div>
+              <div className="text-xs text-slate-400 mt-0.5">
+                请前往「设置与源」导入订阅链接或本地 JSON 文件后即可搜索播放。
               </div>
             </div>
           </div>
           <button
             onClick={() => onNavigate('settings')}
-            className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-semibold shrink-0 transition"
+            className="px-4 py-2 rounded-xl accent-btn text-xs shrink-0"
           >
-            去配置源
+            去导入源
           </button>
         </div>
       )}
 
       {/* Continue Watching */}
       {records.length > 0 && (
-        <section>
-          <div className="flex items-center justify-between mb-3.5">
-            <h2 className="text-base font-semibold text-white flex items-center gap-2">
-              <Clock className="w-4 h-4 text-cyan-300" />
+        <section className="space-y-3.5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[15px] font-semibold text-white flex items-center gap-2">
+              <Clock className="w-4 h-4 accent-text" />
               继续观看
             </h2>
             <button
               onClick={() => onNavigate('library')}
-              className="text-xs text-slate-400 hover:text-cyan-300 transition"
+              className="text-xs text-slate-400 hover:text-white transition-colors"
             >
               查看全部 →
             </button>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
             {records.slice(0, 6).map((rec) => {
-              const pct =
-                rec.totalTime > 0 ? (rec.playTime / rec.totalTime) * 100 : 0;
+              const pct = rec.totalTime > 0 ? (rec.playTime / rec.totalTime) * 100 : 0;
               return (
                 <div key={`${rec.source}+${rec.videoId}`} className="relative group/rec">
                   <PosterCard
@@ -183,7 +174,7 @@ export default function HomePage({
                   <button
                     onClick={(e) => handleDeleteRecord(e, rec)}
                     title="移除记录"
-                    className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-surface-900 border border-white/15 text-slate-300 hover:text-rose-400 hover:border-rose-400/40 flex items-center justify-center opacity-0 group-hover/rec:opacity-100 transition"
+                    className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full glass-sidebar text-slate-300 hover:text-rose-300 flex items-center justify-center opacity-0 group-hover/rec:opacity-100 transition-opacity"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -195,24 +186,24 @@ export default function HomePage({
       )}
 
       {metaError && (
-        <div className="rounded-2xl p-4 bg-white/5 border border-white/10 text-xs text-slate-300 flex items-center justify-between gap-4">
+        <div className="glass-panel-subtle rounded-2xl p-4 text-xs text-slate-300 flex items-center justify-between gap-4">
           <span>{metaError}</span>
           <button
             onClick={() => onNavigate('settings')}
-            className="text-cyan-300 hover:text-cyan-200 font-medium shrink-0"
+            className="accent-text hover:opacity-80 font-medium shrink-0"
           >
             检查代理设置
           </button>
         </div>
       )}
 
-      {/* Shelves */}
+      {/* Content Shelves */}
       {loading && hotMovies.length === 0 ? (
         <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-7 gap-4">
           {Array.from({ length: 14 }).map((_, i) => (
-            <div key={i} className="space-y-2">
-              <div className="aspect-[2/3] rounded-xl bg-white/5 animate-pulse" />
-              <div className="h-3.5 w-3/4 rounded bg-white/5 animate-pulse" />
+            <div key={i} className="space-y-2.5">
+              <div className="aspect-[2/3] rounded-2xl bg-white/[0.05] animate-pulse" />
+              <div className="h-3.5 w-3/4 rounded bg-white/[0.05] animate-pulse" />
             </div>
           ))}
         </div>
@@ -221,7 +212,6 @@ export default function HomePage({
           {hotMovies.length > 0 && (
             <Shelf
               title="热门电影"
-              icon={<Film className="w-4 h-4 text-cyan-300" />}
               items={hotMovies}
               runtime={runtime}
               onMore={() => onNavigate('movie')}
@@ -231,7 +221,6 @@ export default function HomePage({
           {hotTv.length > 0 && (
             <Shelf
               title="热门剧集"
-              icon={<PlayCircle className="w-4 h-4 text-indigo-300" />}
               items={hotTv}
               runtime={runtime}
               onMore={() => onNavigate('tv')}
@@ -241,7 +230,6 @@ export default function HomePage({
           {todayAnime.length > 0 && (
             <Shelf
               title="今日番剧"
-              icon={<Sparkles className="w-4 h-4 text-pink-300" />}
               items={todayAnime}
               runtime={runtime}
               onMore={() => onNavigate('anime')}
@@ -251,7 +239,6 @@ export default function HomePage({
           {hotShows.length > 0 && (
             <Shelf
               title="热门综艺"
-              icon={<PlayCircle className="w-4 h-4 text-emerald-300" />}
               items={hotShows}
               runtime={runtime}
               onMore={() => onNavigate('show')}
@@ -266,29 +253,24 @@ export default function HomePage({
 
 function Shelf({
   title,
-  icon,
   items,
   runtime,
   onMore,
   onSelect,
 }: {
   title: string;
-  icon: React.ReactNode;
   items: DoubanItem[];
   runtime: RuntimeInfo | null;
   onMore: () => void;
   onSelect: (title: string) => void;
 }) {
   return (
-    <section>
-      <div className="flex items-center justify-between mb-3.5">
-        <h2 className="text-base font-semibold text-white flex items-center gap-2">
-          {icon}
-          {title}
-        </h2>
+    <section className="space-y-3.5">
+      <div className="flex items-center justify-between border-b border-white/[0.06] pb-2.5">
+        <h2 className="text-[15px] font-semibold text-white">{title}</h2>
         <button
           onClick={onMore}
-          className="text-xs text-slate-400 hover:text-cyan-300 transition"
+          className="text-xs text-slate-400 hover:text-white transition-colors"
         >
           更多 →
         </button>

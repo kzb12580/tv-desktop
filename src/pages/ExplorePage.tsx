@@ -103,77 +103,77 @@ export default function ExplorePage({ mode, runtime, onSearch }: ExplorePageProp
   }, [category, sort, year, season]);
 
   return (
-    <div className="h-full overflow-y-auto px-7 py-6 space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-bold text-white">{cfg.title}</h1>
-        {mode === 'anime' && category === '季度新番' && (
-          <div className="flex items-center gap-2 text-xs">
-            <select
-              value={year}
-              onChange={(e) => setYear(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg bg-surface-800 border border-white/15 text-slate-200 focus:outline-none"
-            >
-              {Array.from({ length: 8 }).map((_, i) => {
-                const y = (new Date().getFullYear() - i).toString();
-                return (
-                  <option key={y} value={y}>
-                    {y}年
-                  </option>
-                );
-              })}
-            </select>
-            <select
-              value={season}
-              onChange={(e) => setSeason(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg bg-surface-800 border border-white/15 text-slate-200 focus:outline-none"
-            >
-              <option value="all">全年</option>
-              <option value="winter">1月冬番</option>
-              <option value="spring">4月春番</option>
-              <option value="summer">7月夏番</option>
-              <option value="autumn">10月秋番</option>
-            </select>
-            <select
-              value={sort}
-              onChange={(e) => setSort(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg bg-surface-800 border border-white/15 text-slate-200 focus:outline-none"
-            >
-              <option value="heat">按热度</option>
-              <option value="rank">按评分</option>
-            </select>
-          </div>
-        )}
-      </div>
+    <div className="h-full overflow-y-auto px-7 py-6 space-y-5 pb-10">
+      <div className="glass-panel rounded-2xl px-5 py-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-xl font-semibold text-white tracking-tight">{cfg.title}</h1>
+          {mode === 'anime' && category === '季度新番' && (
+            <div className="flex items-center gap-2 text-xs">
+              <select
+                value={year}
+                onChange={(e) => setYear(e.target.value)}
+                className="h-8 px-2.5 rounded-lg glass-input text-xs num-tabular"
+              >
+                {Array.from({ length: 8 }).map((_, i) => {
+                  const y = (new Date().getFullYear() - i).toString();
+                  return (
+                    <option key={y} value={y}>
+                      {y}年
+                    </option>
+                  );
+                })}
+              </select>
+              <select
+                value={season}
+                onChange={(e) => setSeason(e.target.value)}
+                className="h-8 px-2.5 rounded-lg glass-input text-xs"
+              >
+                <option value="all">全年</option>
+                <option value="winter">1月冬番</option>
+                <option value="spring">4月春番</option>
+                <option value="summer">7月夏番</option>
+                <option value="autumn">10月秋番</option>
+              </select>
+              <select
+                value={sort}
+                onChange={(e) => setSort(e.target.value)}
+                className="h-8 px-2.5 rounded-lg glass-input text-xs"
+              >
+                <option value="heat">按热度</option>
+                <option value="rank">按评分</option>
+              </select>
+            </div>
+          )}
+        </div>
 
-      {/* Category chips */}
-      <div className="flex flex-wrap gap-2">
-        {cfg.categories.map((cat) => (
-          <button
-            key={cat}
-            onClick={() => setCategory(cat)}
-            className={`px-3 py-1.5 rounded-full text-xs font-medium transition border ${
-              category === cat
-                ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/40'
-                : 'bg-white/5 text-slate-300 border-white/10 hover:bg-white/10'
-            }`}
-          >
-            {cat}
-          </button>
-        ))}
+        {/* Category Tabs */}
+        <div className="flex flex-wrap gap-1.5 border-t border-white/[0.07] pt-3">
+          {cfg.categories.map((cat) => (
+            <button
+              key={cat}
+              onClick={() => setCategory(cat)}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-medium ${
+                category === cat ? 'glass-control glass-control-active' : 'glass-control text-slate-300'
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
       </div>
 
       {error && (
-        <div className="rounded-xl p-4 bg-rose-500/10 border border-rose-400/25 text-xs text-rose-200">
-          获取数据失败：{error}（可在「设置与源」中开启自动检测代理或检查网络）
+        <div className="glass-panel-subtle rounded-2xl p-4 border-rose-400/25 text-xs text-rose-200">
+          获取数据失败：{error}（可在「设置与源」中检查自动代理设置）
         </div>
       )}
 
       {items.length === 0 && loading ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 gap-4">
           {Array.from({ length: 21 }).map((_, i) => (
-            <div key={i} className="space-y-2">
-              <div className="aspect-[2/3] rounded-xl bg-white/5 animate-pulse" />
-              <div className="h-3.5 w-3/4 rounded bg-white/5 animate-pulse" />
+            <div key={i} className="space-y-2.5">
+              <div className="aspect-[2/3] rounded-2xl bg-white/[0.05] animate-pulse" />
+              <div className="h-3.5 w-3/4 rounded bg-white/[0.05] animate-pulse" />
             </div>
           ))}
         </div>
@@ -197,7 +197,7 @@ export default function ExplorePage({ mode, runtime, onSearch }: ExplorePageProp
               <button
                 onClick={() => loadPage(pageStart + 24, true)}
                 disabled={loading}
-                className="px-6 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-sm text-white flex items-center gap-2 transition disabled:opacity-50"
+                className="px-6 py-2.5 rounded-xl glass-control text-[13px] flex items-center gap-2 disabled:opacity-50"
               >
                 {loading && <Loader2 className="w-4 h-4 animate-spin" />}
                 加载更多

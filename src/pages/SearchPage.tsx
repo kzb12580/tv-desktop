@@ -1,4 +1,4 @@
-import { History, Loader2, Search, ShieldCheck, Square, Trash2 } from 'lucide-react';
+import { History, Loader2, Search, Square, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import PosterCard from '@/components/PosterCard';
 import { api } from '@/lib/api';
@@ -157,14 +157,14 @@ export default function SearchPage({
   const pct = totalSources > 0 ? Math.round((completedSources / totalSources) * 100) : 0;
 
   return (
-    <div className="h-full overflow-y-auto px-7 py-6 space-y-5">
+    <div className="h-full overflow-y-auto px-7 py-6 space-y-5 pb-10">
       {/* Search Bar */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
           executeSearch(input);
         }}
-        className="flex gap-2.5"
+        className="glass-panel rounded-2xl p-3 flex gap-2.5"
       >
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -172,15 +172,15 @@ export default function SearchPage({
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="输入影片关键词，并发流式聚合所有启用源..."
-            className="w-full h-11 pl-10 pr-4 rounded-xl bg-surface-900 border border-white/15 focus:border-cyan-400/60 focus:outline-none text-sm text-white placeholder:text-slate-500"
+            placeholder="输入影片关键词，并发聚合所有启用源..."
+            className="w-full h-11 pl-10 pr-4 rounded-xl glass-input text-[13px] placeholder:text-slate-500"
           />
         </div>
         {searching ? (
           <button
             type="button"
             onClick={handleStop}
-            className="h-11 px-5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 text-rose-200 text-sm font-medium flex items-center gap-1.5 transition shrink-0"
+            className="h-11 px-5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 text-rose-200 text-[13px] font-medium flex items-center gap-1.5 shrink-0"
           >
             <Square className="w-3.5 h-3.5 fill-current" />
             停止
@@ -188,7 +188,7 @@ export default function SearchPage({
         ) : (
           <button
             type="submit"
-            className="h-11 px-6 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-slate-950 font-semibold text-sm transition shrink-0"
+            className="h-11 px-6 rounded-xl accent-btn text-[13px] shrink-0"
           >
             搜索
           </button>
@@ -197,7 +197,7 @@ export default function SearchPage({
 
       {/* Search History */}
       {history.length > 0 && !activeQuery && (
-        <div className="space-y-2.5">
+        <div className="glass-panel-subtle rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span className="flex items-center gap-1.5">
               <History className="w-3.5 h-3.5" />
@@ -208,7 +208,7 @@ export default function SearchPage({
                 await api.clearSearchHistory();
                 setHistory([]);
               }}
-              className="hover:text-rose-300 flex items-center gap-1 transition"
+              className="hover:text-rose-300 flex items-center gap-1 transition-colors"
             >
               <Trash2 className="w-3 h-3" />
               清空
@@ -219,7 +219,7 @@ export default function SearchPage({
               <button
                 key={kw}
                 onClick={() => executeSearch(kw)}
-                className="px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-slate-200 transition"
+                className="px-3.5 py-1.5 rounded-xl glass-control text-xs"
               >
                 {kw}
               </button>
@@ -230,25 +230,23 @@ export default function SearchPage({
 
       {/* Status + Filter Bar */}
       {activeQuery && (
-        <div className="glass-panel rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 text-xs text-slate-300">
+        <div className="glass-panel rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 text-xs text-slate-300 num-tabular">
             {searching ? (
-              <Loader2 className="w-4 h-4 text-cyan-300 animate-spin" />
+              <Loader2 className="w-4 h-4 accent-text animate-spin shrink-0" />
             ) : (
-              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ background: 'var(--accent)' }}
+              />
             )}
             <span>
               {searching ? '正在搜索' : '已完成'}{' '}
               <b className="text-white">{activeQuery}</b> · {completedSources}/{totalSources} 源（{pct}%） ·{' '}
-              聚合 <b className="text-cyan-300">{aggregated.length}</b> 部影片（{rawResults.length} 条记录
-              {errorCount > 0 ? `，${errorCount} 源超时/失败` : ''}）
+              聚合 <b className="accent-text">{aggregated.length}</b> 部影片（{rawResults.length} 条记录
+              {errorCount > 0 ? `，${errorCount} 源超时/失败` : ''}
+              {settings?.adultFilterEnabled ? ' · 已过滤成人源' : ''}）
             </span>
-            {settings?.adultFilterEnabled && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 text-[11px]">
-                <ShieldCheck className="w-3 h-3" />
-                已过滤成人源
-              </span>
-            )}
           </div>
 
           <div className="flex items-center gap-3 text-xs">
@@ -257,14 +255,14 @@ export default function SearchPage({
                 type="checkbox"
                 checked={exactOnly}
                 onChange={(e) => setExactOnly(e.target.checked)}
-                className="accent-cyan-400"
+                className="accent-[var(--accent)]"
               />
               仅看相关标题
             </label>
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as 'sources' | 'year' | 'latency')}
-              className="px-2.5 py-1 rounded-lg bg-surface-800 border border-white/15 text-slate-200 focus:outline-none"
+              className="h-8 px-2.5 rounded-lg glass-input text-xs"
             >
               <option value="sources">按源数量排序</option>
               <option value="year">按年份排序</option>
@@ -274,19 +272,19 @@ export default function SearchPage({
         </div>
       )}
 
-      {/* Streaming progress bar */}
+      {/* Streaming progress line */}
       {searching && totalSources > 0 && (
-        <div className="h-1 w-full rounded-full bg-white/10 overflow-hidden">
+        <div className="h-[3px] w-full rounded-full bg-white/10 overflow-hidden">
           <div
-            className="h-full bg-gradient-to-r from-cyan-400 to-indigo-400 transition-all duration-200"
-            style={{ width: `${pct}%` }}
+            className="h-full transition-[width] duration-200"
+            style={{ width: `${pct}%`, background: 'var(--accent)' }}
           />
         </div>
       )}
 
       {/* Error notice */}
       {searchError && (
-        <div className="rounded-xl p-3.5 bg-rose-500/15 border border-rose-400/30 text-xs text-rose-200">
+        <div className="glass-panel-subtle rounded-2xl p-4 border-rose-400/30 text-xs text-rose-200">
           搜索启动失败：{searchError}
         </div>
       )}
@@ -294,18 +292,15 @@ export default function SearchPage({
       {/* Empty state */}
       {!searching && activeQuery && aggregated.length === 0 && (
         <div className="glass-panel rounded-2xl p-10 text-center space-y-3">
-          <div className="text-slate-200 font-medium">没有找到相关影片</div>
+          <div className="text-slate-100 font-medium text-sm">没有找到相关影片</div>
           <div className="text-xs text-slate-400">
             {totalSources === 0
               ? '目前没有可用的视频源，请先前往「设置与源」导入订阅源。'
               : '可以尝试更换更简短的关键词，或检查视频源健康状态。'}
           </div>
           {totalSources === 0 && (
-            <button
-              onClick={onOpenSettings}
-              className="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 text-xs font-semibold"
-            >
-              前往配置源
+            <button onClick={onOpenSettings} className="px-4 py-2 rounded-xl accent-btn text-xs">
+              前往导入源
             </button>
           )}
         </div>
