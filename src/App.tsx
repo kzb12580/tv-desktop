@@ -137,7 +137,7 @@ export default function App() {
         )}
 
         {(route === 'movie' || route === 'tv' || route === 'anime' || route === 'show') && (
-          <ExplorePage mode={route} runtime={runtime} onSearch={handleSearch} />
+          <ExplorePage key={route} mode={route} runtime={runtime} onSearch={handleSearch} />
         )}
 
         {route === 'search' && (

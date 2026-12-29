@@ -22,6 +22,8 @@ const PLAYER_UA: &str = "AptvPlayer/1.4.10";
 const BROWSER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 static URI_ATTR_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r#"URI="([^"]+)""#).expect("uri regex"));
+static DOUBAN_IMG_HOST_RE: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"img\d+\.doubanio\.com").expect("douban img host regex"));
 
 #[derive(Clone)]
 pub struct ProxyState {
@@ -456,40 +458,69 @@ async fn handle_image(
     headers.insert(header::REFERER, HeaderValue::from_static(referer));
     headers.insert(header::USER_AGENT, HeaderValue::from_static(BROWSER_UA));
 
-    let (resp, _, _) = match state
-        .http
-        .fetch_smart(&target, &settings, Some(headers), Duration::from_secs(10))
-        .await
-    {
-        Ok(ok) => ok,
-        Err(err) => return map_fetch_error(err),
-    };
-    if !resp.status().is_success() {
-        return error_response(
-            StatusCode::BAD_GATEWAY,
-            format!("Image HTTP {}", resp.status().as_u16()),
-        );
+    let mut candidates = vec![target.clone()];
+    if target.contains("doubanio.com") {
+        let cdn_url = DOUBAN_IMG_HOST_RE
+            .replace(&target, "img.doubanio.cmliussss.com")
+            .to_string();
+        if cdn_url != target {
+            candidates.push(cdn_url);
+        }
     }
-    let ctype = resp
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .to_lowercase();
-    if !ctype.starts_with("image/") {
-        return error_response(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "Upstream is not an image".to_string(),
-        );
+
+    let mut last_err = String::new();
+    for cand in candidates {
+        let (resp, _, _) = match state
+            .http
+            .fetch_smart(&cand, &settings, Some(headers.clone()), Duration::from_secs(8))
+            .await
+        {
+            Ok(ok) => ok,
+            Err(err) => {
+                last_err = err;
+                continue;
+            }
+        };
+        if !resp.status().is_success() {
+            last_err = format!("Image HTTP {}", resp.status().as_u16());
+            continue;
+        }
+        let ctype = resp
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_lowercase();
+        if !ctype.starts_with("image/") {
+            last_err = "Upstream is not an image".to_string();
+            continue;
+        }
+        let out_ctype = resp.headers().get(header::CONTENT_TYPE).cloned().unwrap();
+        let cl = resp
+            .headers()
+            .get(header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.parse::<usize>().ok());
+        // 豆瓣 img9 等节点偶尔返回 HTTP 200 的 <1.5KB 防盗链占位图，自动轮询到 CDN 镜像
+        if let Some(len) = cl {
+            if cand.contains("doubanio.com") && len < 1500 && !cand.contains("cmliussss.com") {
+                last_err = format!("Placeholder image ({len} bytes)");
+                continue;
+            }
+        }
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, out_ctype)
+            .header(header::CACHE_CONTROL, "private, max-age=604800")
+            .header("X-Content-Type-Options", "nosniff")
+            .body(Body::from_stream(resp.bytes_stream()))
+            .unwrap();
     }
-    let out_ctype = resp.headers().get(header::CONTENT_TYPE).cloned().unwrap();
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, out_ctype)
-        .header(header::CACHE_CONTROL, "private, max-age=604800")
-        .header("X-Content-Type-Options", "nosniff")
-        .body(Body::from_stream(resp.bytes_stream()))
-        .unwrap()
+    map_fetch_error(if last_err.is_empty() {
+        "Image fetch failed".to_string()
+    } else {
+        last_err
+    })
 }
 
 pub async fn start_local_proxy(

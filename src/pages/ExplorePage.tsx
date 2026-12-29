@@ -1,5 +1,5 @@
 import { Loader2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import PosterCard from '@/components/PosterCard';
 import { api } from '@/lib/api';
 import type { DoubanItem, RuntimeInfo } from '@/types';
@@ -10,26 +10,24 @@ interface ExplorePageProps {
   onSearch: (title: string) => void;
 }
 
+const MOVIE_REGIONS = new Set(['华语', '欧美', '韩国', '日本']);
+
 const META = {
   movie: {
     title: '电影片库',
     categories: ['热门', '最新', '豆瓣高分', '冷门佳片', '华语', '欧美', '韩国', '日本', '动作', '喜剧', '科幻', '悬疑', '爱情'],
-    regions: ['全部', '华语', '欧美', '日本', '韩国', '中国香港', '中国台湾'],
   },
   tv: {
     title: '热门剧集',
     categories: ['全部', '国产剧', '美剧', '日剧', '韩剧', '港剧', '英剧', '动画', '纪录片'],
-    regions: ['全部', '中国大陆', '美国', '日本', '韩国', '英国', '中国香港'],
   },
   anime: {
     title: '动漫番剧',
     categories: ['热门趋势', '季度新番'],
-    regions: [],
   },
   show: {
     title: '综艺节目',
     categories: ['全部', '真人秀', '脱口秀', '音乐', '选秀', '访谈'],
-    regions: ['全部', '中国大陆', '韩国', '日本', '欧美'],
   },
 };
 
@@ -40,22 +38,19 @@ export default function ExplorePage({ mode, runtime, onSearch }: ExplorePageProp
   const [year, setYear] = useState(new Date().getFullYear().toString());
   const [season, setSeason] = useState('all');
   const [items, setItems] = useState<DoubanItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [pageStart, setPageStart] = useState(0);
   const [hasMore, setHasMore] = useState(true);
-
-  useEffect(() => {
-    setCategory(META[mode].categories[0]);
-    setSort(mode === 'anime' ? 'heat' : 'U');
-    setItems([]);
-    setPageStart(0);
-    setHasMore(true);
-  }, [mode]);
+  const reqIdRef = useRef(0);
 
   const loadPage = async (start: number, append: boolean) => {
+    const reqId = ++reqIdRef.current;
+    if (!append) {
+      setItems([]);
+      setError('');
+    }
     setLoading(true);
-    setError('');
     try {
       let data: DoubanItem[] = [];
       if (mode === 'anime') {
@@ -66,7 +61,9 @@ export default function ExplorePage({ mode, runtime, onSearch }: ExplorePageProp
         }
       } else if (mode === 'movie') {
         if (['热门', '最新', '豆瓣高分', '冷门佳片'].includes(category)) {
-          data = await api.getDoubanHot('movie', '热门', category, start, 24);
+          data = await api.getDoubanHot('movie', category, '全部', start, 24);
+        } else if (MOVIE_REGIONS.has(category)) {
+          data = await api.getDoubanRecommend('movie', 'all', category, 'all', sort, start, 24);
         } else {
           data = await api.getDoubanRecommend('movie', category, 'all', 'all', sort, start, 24);
         }
@@ -74,29 +71,36 @@ export default function ExplorePage({ mode, runtime, onSearch }: ExplorePageProp
         if (category === '全部') {
           data = await api.getDoubanHot('tv', 'tv', 'tv', start, 24);
         } else {
-          data = await api.getDoubanHot('tv', 'tv', category, start, 24);
+          data = await api.getDoubanRecommend('tv', category, 'all', 'all', sort, start, 24);
         }
       } else {
         if (category === '全部') {
           data = await api.getDoubanHot('tv', 'show', 'show', start, 24);
         } else {
-          data = await api.getDoubanHot('tv', 'show', category, start, 24);
+          data = await api.getDoubanRecommend('tv', category, 'all', 'all', sort, start, 24);
         }
       }
+      if (reqId !== reqIdRef.current) return;
       setItems((prev) => (append ? [...prev, ...data] : data));
       setHasMore(data.length >= 16);
       setPageStart(start);
     } catch (e) {
+      if (reqId !== reqIdRef.current) return;
       setError(String(e));
     } finally {
-      setLoading(false);
+      if (reqId === reqIdRef.current) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
     loadPage(0, false);
+    return () => {
+      reqIdRef.current += 1;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, category, sort, year, season]);
+  }, [category, sort, year, season]);
 
   return (
     <div className="h-full overflow-y-auto px-7 py-6 space-y-5">
@@ -176,9 +180,9 @@ export default function ExplorePage({ mode, runtime, onSearch }: ExplorePageProp
       ) : (
         <>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 gap-4">
-            {items.map((item, idx) => (
+            {items.map((item) => (
               <PosterCard
-                key={`${item.id}-${idx}`}
+                key={`${mode}-${category}-${item.id}`}
                 title={item.title}
                 poster={item.poster}
                 rate={item.rate}

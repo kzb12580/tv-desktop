@@ -1,5 +1,6 @@
 use crate::models::{ProxyInfo, ProxyTestResult, Settings};
 use crate::ssrf::validate_url_with_dns;
+use once_cell::sync::Lazy;
 use reqwest::header::HeaderMap;
 use reqwest::redirect::Policy;
 use reqwest::{Client, Proxy, Response};
@@ -8,6 +9,48 @@ use std::net::SocketAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tokio::net::TcpStream;
+use url::Url;
+
+const HOST_ROUTE_TTL: Duration = Duration::from_secs(15 * 60);
+const PROXY_FIRST_HOSTS: &[&str] = &["api.bgm.tv", "next.bgm.tv", "lain.bgm.tv", "bgm.tv"];
+
+static HOST_ROUTE_CACHE: Lazy<Mutex<HashMap<String, (bool, Instant)>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
+
+fn host_of(url: &str) -> String {
+    Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(|s| s.to_lowercase()))
+        .unwrap_or_default()
+}
+
+fn should_prefer_proxy(host: &str) -> bool {
+    let now = Instant::now();
+    if let Ok(mut map) = HOST_ROUTE_CACHE.lock() {
+        if let Some(&(prefer_proxy, expires_at)) = map.get(host) {
+            if expires_at > now {
+                return prefer_proxy;
+            }
+            map.remove(host);
+        }
+    }
+    PROXY_FIRST_HOSTS
+        .iter()
+        .any(|h| host == *h || host.ends_with(&format!(".{h}")))
+}
+
+fn record_host_route(host: &str, prefer_proxy: bool) {
+    if host.is_empty() {
+        return;
+    }
+    if let Ok(mut map) = HOST_ROUTE_CACHE.lock() {
+        if map.len() > 200 {
+            let now = Instant::now();
+            map.retain(|_, &mut (_, exp)| exp > now);
+        }
+        map.insert(host.to_string(), (prefer_proxy, Instant::now() + HOST_ROUTE_TTL));
+    }
+}
 
 const COMMON_LOCAL_PROXY_PORTS: &[(u16, &str, &str)] = &[
     (7890, "http", "Clash 默认端口 7890"),
@@ -290,14 +333,41 @@ impl HttpPool {
             return Ok((resp, final_url, Some(normalized)));
         }
 
-        // auto mode: direct first (bounded quick attempt)
-        let direct_timeout = timeout.min(Duration::from_secs(6));
+        // auto mode: consult per-host route memory + known proxy-first hosts (e.g. bgm.tv)
+        let host = host_of(url);
+        let prefer_proxy = should_prefer_proxy(&host);
+        let detected = detect_proxy(settings).await;
+        let has_proxy = detected.detected && !detected.url.is_empty();
+
+        if prefer_proxy && has_proxy {
+            if let Ok(client) = self.for_proxy(&detected.url) {
+                match self
+                    .safe_get(&client, url, headers.clone(), timeout, 3, true)
+                    .await
+                {
+                    Ok((resp, final_url)) if resp.status().is_success() => {
+                        record_host_route(&host, true);
+                        return Ok((resp, final_url, Some(detected.url)));
+                    }
+                    _ => {
+                        // Fall through to direct attempt
+                    }
+                }
+            }
+        }
+
+        let direct_timeout = if has_proxy {
+            timeout.min(Duration::from_millis(3500))
+        } else {
+            timeout.min(Duration::from_secs(6))
+        };
         let direct_err = match self
             .safe_get(&self.direct(), url, headers.clone(), direct_timeout, 3, false)
             .await
         {
             Ok((resp, final_url)) => {
                 if resp.status().is_success() {
+                    record_host_route(&host, false);
                     return Ok((resp, final_url, None));
                 }
                 format!("HTTP {}", resp.status().as_u16())
@@ -305,16 +375,17 @@ impl HttpPool {
             Err(e) => e,
         };
 
-        // Fallback to detected proxy
-        let info = detect_proxy(settings).await;
-        if info.detected && !info.url.is_empty() {
-            if let Ok(client) = self.for_proxy(&info.url) {
+        if !prefer_proxy && has_proxy {
+            if let Ok(client) = self.for_proxy(&detected.url) {
                 match self
                     .safe_get(&client, url, headers, timeout, 3, true)
                     .await
                 {
                     Ok((resp, final_url)) => {
-                        return Ok((resp, final_url, Some(info.url)));
+                        if resp.status().is_success() {
+                            record_host_route(&host, true);
+                        }
+                        return Ok((resp, final_url, Some(detected.url)));
                     }
                     Err(proxy_err) => {
                         return Err(format!("直连失败({direct_err})，代理重试也失败({proxy_err})"));
@@ -399,5 +470,8 @@ mod tests {
             "socks5h://127.0.0.1:10808"
         );
         assert_eq!(parse_windows_proxy_server("   "), None);
+        assert!(should_prefer_proxy("api.bgm.tv"));
+        assert!(should_prefer_proxy("lain.bgm.tv"));
+        assert!(!should_prefer_proxy("m.douban.com"));
     }
 }

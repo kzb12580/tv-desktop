@@ -1,5 +1,5 @@
 import { Film, Play } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { buildProxyImageUrl } from '@/lib/api';
 import type { RuntimeInfo } from '@/types';
 
@@ -29,6 +29,10 @@ export default function PosterCard({
   const [imgErr, setImgErr] = useState(false);
   const src = buildProxyImageUrl(poster, runtime);
 
+  useEffect(() => {
+    setImgErr(false);
+  }, [src]);
+
   return (
     <button
       onClick={onClick}
@@ -37,9 +41,11 @@ export default function PosterCard({
       <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-surface-800 border border-white/10 group-hover:border-cyan-400/50 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-lg group-hover:shadow-cyan-500/10">
         {!imgErr && src ? (
           <img
+            key={src}
             src={src}
             alt={title}
             loading="lazy"
+            decoding="async"
             onError={() => setImgErr(true)}
             className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
           />

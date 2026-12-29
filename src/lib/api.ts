@@ -20,6 +20,22 @@ import type {
 } from '@/types';
 
 let cachedRuntime: RuntimeInfo | null = null;
+const META_CACHE_TTL_MS = 5 * 60 * 1000;
+const metaCache = new Map<string, { data: unknown; expiresAt: number }>();
+
+async function cachedInvoke<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const hit = metaCache.get(key);
+  if (hit && hit.expiresAt > Date.now()) {
+    return hit.data as T;
+  }
+  const data = await fn();
+  if (metaCache.size > 120) {
+    const firstKey = metaCache.keys().next().value;
+    if (firstKey) metaCache.delete(firstKey);
+  }
+  metaCache.set(key, { data, expiresAt: Date.now() + META_CACHE_TTL_MS });
+  return data;
+}
 
 export async function getRuntimeInfo(): Promise<RuntimeInfo> {
   if (cachedRuntime) return cachedRuntime;
@@ -93,13 +109,15 @@ export const api = {
     start = 0,
     limit = 20
   ) =>
-    invoke<DoubanItem[]>('get_douban_hot', {
-      kind,
-      category,
-      subType,
-      start,
-      limit,
-    }),
+    cachedInvoke(`dhot:${kind}:${category}:${subType}:${start}:${limit}`, () =>
+      invoke<DoubanItem[]>('get_douban_hot', {
+        kind,
+        category,
+        subType,
+        start,
+        limit,
+      })
+    ),
   getDoubanRecommend: (
     kind: 'movie' | 'tv',
     category: string,
@@ -109,19 +127,31 @@ export const api = {
     start = 0,
     limit = 24
   ) =>
-    invoke<DoubanItem[]>('get_douban_recommend', {
-      kind,
-      category,
-      region,
-      year,
-      sort,
-      start,
-      limit,
-    }),
-  getDoubanTop250: (start = 0) => invoke<DoubanItem[]>('get_douban_top250', { start }),
-  getBangumiCalendar: () => invoke<BgmCalendarDay[]>('get_bangumi_calendar'),
+    cachedInvoke(
+      `drec:${kind}:${category}:${region}:${year}:${sort}:${start}:${limit}`,
+      () =>
+        invoke<DoubanItem[]>('get_douban_recommend', {
+          kind,
+          category,
+          region,
+          year,
+          sort,
+          start,
+          limit,
+        })
+    ),
+  getDoubanTop250: (start = 0) =>
+    cachedInvoke(`dtop:${start}`, () =>
+      invoke<DoubanItem[]>('get_douban_top250', { start })
+    ),
+  getBangumiCalendar: () =>
+    cachedInvoke('bgm:cal', () =>
+      invoke<BgmCalendarDay[]>('get_bangumi_calendar')
+    ),
   getBangumiTrending: (start = 0, limit = 24) =>
-    invoke<DoubanItem[]>('get_bangumi_trending', { start, limit }),
+    cachedInvoke(`bgm:tr:${start}:${limit}`, () =>
+      invoke<DoubanItem[]>('get_bangumi_trending', { start, limit })
+    ),
   getBangumiSeason: (
     year: string,
     season: string,
@@ -129,13 +159,15 @@ export const api = {
     start = 0,
     limit = 24
   ) =>
-    invoke<DoubanItem[]>('get_bangumi_season', {
-      year,
-      season,
-      sort,
-      start,
-      limit,
-    }),
+    cachedInvoke(`bgm:sea:${year}:${season}:${sort}:${start}:${limit}`, () =>
+      invoke<DoubanItem[]>('get_bangumi_season', {
+        year,
+        season,
+        sort,
+        start,
+        limit,
+      })
+    ),
 
   listPlayRecords: () => invoke<PlayRecord[]>('list_play_records'),
   savePlayRecord: (record: PlayRecord) => invoke<void>('save_play_record', { record }),

@@ -17,56 +17,13 @@ static TOP250_RE: Lazy<Regex> = Lazy::new(|| {
         .expect("top250 regex")
 });
 
-fn douban_headers() -> HeaderMap {
-    let mut h = HeaderMap::new();
-    h.insert(USER_AGENT, HeaderValue::from_static(UA));
-    h.insert(REFERER, HeaderValue::from_static("https://movie.douban.com/"));
-    h.insert(ORIGIN, HeaderValue::from_static("https://movie.douban.com"));
-    h.insert(
-        ACCEPT,
-        HeaderValue::from_static("application/json, text/plain, */*"),
-    );
-    h
-}
-
-fn bgm_headers() -> HeaderMap {
-    let mut h = HeaderMap::new();
-    h.insert(USER_AGENT, HeaderValue::from_static(UA));
-    h.insert(ACCEPT, HeaderValue::from_static("application/json"));
-    h
-}
-
-pub async fn douban_hot(
-    http: &HttpPool,
-    settings: &Settings,
-    kind: &str,
-    category: &str,
-    sub_type: &str,
-    start: usize,
-    limit: usize,
-) -> Result<Vec<DoubanItem>, String> {
-    let url = format!(
-        "https://m.douban.com/rexxar/api/v2/subject/recent_hot/{}?start={}&limit={}&category={}&type={}",
-        encode_q(kind),
-        start,
-        limit.clamp(1, 50),
-        encode_q(category),
-        encode_q(sub_type)
-    );
-    let (resp, _, _) = http
-        .fetch_smart(&url, settings, Some(douban_headers()), Duration::from_secs(12))
-        .await?;
-    if !resp.status().is_success() {
-        return Err(format!("豆瓣接口返回 HTTP {}", resp.status().as_u16()));
-    }
-    let data: Value = resp.json().await.map_err(|e| e.to_string())?;
+fn parse_rexxar_items(data: &Value) -> Vec<DoubanItem> {
     let items = data
         .get("items")
         .and_then(|v| v.as_array())
         .cloned()
         .unwrap_or_default();
-
-    Ok(items
+    items
         .into_iter()
         .map(|it| {
             let id = it
@@ -99,6 +56,7 @@ pub async fn douban_hot(
             let year = YEAR_RE
                 .find(subtitle)
                 .map(|m| m.as_str().to_string())
+                .or_else(|| it.get("year").and_then(|v| v.as_str()).map(|s| s.to_string()))
                 .unwrap_or_default();
             DoubanItem {
                 id,
@@ -108,7 +66,187 @@ pub async fn douban_hot(
                 year,
             }
         })
-        .collect())
+        .filter(|it| !it.title.is_empty())
+        .collect()
+}
+
+fn parse_search_subjects(data: &Value) -> Vec<DoubanItem> {
+    let subjects = data
+        .get("subjects")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    subjects
+        .into_iter()
+        .map(|it| DoubanItem {
+            id: it
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+            title: it
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+            poster: it
+                .get("cover")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+            rate: it
+                .get("rate")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+            year: String::new(),
+        })
+        .filter(|it| !it.title.is_empty())
+        .collect()
+}
+
+async fn fetch_douban_subjects_fallback(
+    http: &HttpPool,
+    settings: &Settings,
+    kind: &str,
+    tag: &str,
+    start: usize,
+    limit: usize,
+) -> Result<Vec<DoubanItem>, String> {
+    let lim = limit.clamp(1, 50);
+    let urls = [
+        format!(
+            "https://movie.douban.com/j/search_subjects?type={}&tag={}&sort=recommend&page_limit={lim}&page_start={start}",
+            encode_q(kind),
+            encode_q(tag)
+        ),
+        format!(
+            "https://movie.douban.cmliussss.com/j/search_subjects?type={}&tag={}&sort=recommend&page_limit={lim}&page_start={start}",
+            encode_q(kind),
+            encode_q(tag)
+        ),
+    ];
+    let mut last_err = String::new();
+    for url in urls {
+        match http
+            .fetch_smart(&url, settings, Some(douban_headers()), Duration::from_secs(8))
+            .await
+        {
+            Ok((resp, _, _)) if resp.status().is_success() => {
+                if let Ok(data) = resp.json::<Value>().await {
+                    let parsed = parse_search_subjects(&data);
+                    if !parsed.is_empty() {
+                        return Ok(parsed);
+                    }
+                }
+            }
+            Ok((resp, _, _)) => {
+                last_err = format!("HTTP {}", resp.status().as_u16());
+            }
+            Err(e) => {
+                last_err = e;
+            }
+        }
+    }
+    Err(if last_err.is_empty() {
+        "豆瓣备用接口返回空数据".to_string()
+    } else {
+        last_err
+    })
+}
+
+fn douban_headers() -> HeaderMap {
+    let mut h = HeaderMap::new();
+    h.insert(USER_AGENT, HeaderValue::from_static(UA));
+    h.insert(REFERER, HeaderValue::from_static("https://movie.douban.com/"));
+    h.insert(ORIGIN, HeaderValue::from_static("https://movie.douban.com"));
+    h.insert(
+        ACCEPT,
+        HeaderValue::from_static("application/json, text/plain, */*"),
+    );
+    h
+}
+
+fn bgm_headers() -> HeaderMap {
+    let mut h = HeaderMap::new();
+    h.insert(USER_AGENT, HeaderValue::from_static(UA));
+    h.insert(ACCEPT, HeaderValue::from_static("application/json"));
+    h
+}
+
+pub async fn douban_hot(
+    http: &HttpPool,
+    settings: &Settings,
+    kind: &str,
+    category: &str,
+    sub_type: &str,
+    start: usize,
+    limit: usize,
+) -> Result<Vec<DoubanItem>, String> {
+    let lim = limit.clamp(1, 50);
+    // 电影接口官方要求 type=全部 才有数据（type=热门 会返回空数组）
+    let eff_type = if kind == "movie" && (sub_type.is_empty() || sub_type == category) {
+        "全部"
+    } else {
+        sub_type
+    };
+    let urls = [
+        format!(
+            "https://m.douban.com/rexxar/api/v2/subject/recent_hot/{}?start={start}&limit={lim}&category={}&type={}",
+            encode_q(kind),
+            encode_q(category),
+            encode_q(eff_type)
+        ),
+        format!(
+            "https://m.douban.cmliussss.com/rexxar/api/v2/subject/recent_hot/{}?start={start}&limit={lim}&category={}&type={}",
+            encode_q(kind),
+            encode_q(category),
+            encode_q(eff_type)
+        ),
+    ];
+
+    let mut last_err = String::new();
+    for url in urls {
+        match http
+            .fetch_smart(&url, settings, Some(douban_headers()), Duration::from_secs(8))
+            .await
+        {
+            Ok((resp, _, _)) if resp.status().is_success() => {
+                if let Ok(data) = resp.json::<Value>().await {
+                    let parsed = parse_rexxar_items(&data);
+                    if !parsed.is_empty() {
+                        return Ok(parsed);
+                    }
+                }
+            }
+            Ok((resp, _, _)) => {
+                last_err = format!("HTTP {}", resp.status().as_u16());
+            }
+            Err(e) => {
+                last_err = e;
+            }
+        }
+    }
+
+    // 自动轮询回退到 movie.douban.com/j/search_subjects（官方及 CDN 镜像）
+    let fallback_tag = if kind == "tv" && (sub_type == "tv" || sub_type == "全部") {
+        "热门"
+    } else if kind == "tv" && sub_type == "show" {
+        "综艺"
+    } else if eff_type == "全部" {
+        category
+    } else {
+        sub_type
+    };
+    fetch_douban_subjects_fallback(http, settings, kind, fallback_tag, start, lim)
+        .await
+        .map_err(|fb_err| {
+            if last_err.is_empty() {
+                format!("获取豆瓣数据失败: {fb_err}")
+            } else {
+                format!("获取豆瓣数据失败: {last_err} / {fb_err}")
+            }
+        })
 }
 
 pub async fn douban_recommend(
@@ -137,66 +275,59 @@ pub async fn douban_recommend(
         }
     }
     let selected_json = serde_json::to_string(&Value::Object(selected)).unwrap_or_default();
-    let mut url = format!(
-        "https://m.douban.com/rexxar/api/v2/{}/recommend?refresh=0&start={}&count={}&selected_categories={}&uncollect=false&score_range=0,10&tags={}",
-        encode_q(kind),
-        start,
-        limit.clamp(1, 50),
-        encode_q(&selected_json),
-        encode_q(&tags.join(","))
-    );
-    if !sort.is_empty() && sort != "T" {
-        url.push_str(&format!("&sort={}", encode_q(sort)));
+    let lim = limit.clamp(1, 50);
+    let sort_suffix = if !sort.is_empty() && sort != "T" {
+        format!("&sort={}", encode_q(sort))
+    } else {
+        String::new()
+    };
+    let urls = [
+        format!(
+            "https://m.douban.com/rexxar/api/v2/{}/recommend?refresh=0&start={start}&count={lim}&selected_categories={}&uncollect=false&score_range=0,10&tags={}{sort_suffix}",
+            encode_q(kind),
+            encode_q(&selected_json),
+            encode_q(&tags.join(","))
+        ),
+        format!(
+            "https://m.douban.cmliussss.com/rexxar/api/v2/{}/recommend?refresh=0&start={start}&count={lim}&selected_categories={}&uncollect=false&score_range=0,10&tags={}{sort_suffix}",
+            encode_q(kind),
+            encode_q(&selected_json),
+            encode_q(&tags.join(","))
+        ),
+    ];
+    let mut last_err = String::new();
+    for url in urls {
+        match http
+            .fetch_smart(&url, settings, Some(douban_headers()), Duration::from_secs(8))
+            .await
+        {
+            Ok((resp, _, _)) if resp.status().is_success() => {
+                if let Ok(data) = resp.json::<Value>().await {
+                    let parsed: Vec<DoubanItem> = parse_rexxar_items(&data);
+                    if !parsed.is_empty() {
+                        return Ok(parsed);
+                    }
+                }
+            }
+            Ok((resp, _, _)) => {
+                last_err = format!("HTTP {}", resp.status().as_u16());
+            }
+            Err(e) => {
+                last_err = e;
+            }
+        }
     }
-    let (resp, _, _) = http
-        .fetch_smart(&url, settings, Some(douban_headers()), Duration::from_secs(12))
-        .await?;
-    if !resp.status().is_success() {
-        return Err(format!("豆瓣推荐返回 HTTP {}", resp.status().as_u16()));
-    }
-    let data: Value = resp.json().await.map_err(|e| e.to_string())?;
-    let items = data
-        .get("items")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
-    Ok(items
-        .into_iter()
-        .filter(|it| {
-            let t = it.get("type").and_then(|v| v.as_str()).unwrap_or("");
-            t == "movie" || t == "tv"
-        })
-        .map(|it| DoubanItem {
-            id: it
-                .get("id")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string(),
-            title: it
-                .get("title")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string(),
-            poster: it
-                .get("pic")
-                .and_then(|p| p.get("normal").or_else(|| p.get("large")))
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string(),
-            rate: it
-                .get("rating")
-                .and_then(|r| r.get("value"))
-                .and_then(|v| v.as_f64())
-                .filter(|&v| v > 0.0)
-                .map(|v| format!("{v:.1}"))
-                .unwrap_or_default(),
-            year: it
-                .get("year")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string(),
-        })
-        .collect())
+
+    let fb_tag = if !category.is_empty() && category != "all" {
+        category
+    } else if !region.is_empty() && region != "all" {
+        region
+    } else {
+        "热门"
+    };
+    fetch_douban_subjects_fallback(http, settings, kind, fb_tag, start, lim)
+        .await
+        .map_err(|fb_err| format!("豆瓣推荐失败: {last_err} / {fb_err}"))
 }
 
 pub async fn douban_top250(
@@ -421,41 +552,48 @@ pub async fn bangumi_season(
     let mut headers = bgm_headers();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
 
-    let use_proxy = settings.proxy_mode == "custom" && !settings.proxy_url.trim().is_empty();
-    let client = if use_proxy {
-        http.for_proxy(&settings.proxy_url)?
+    // Bangumi 在国内直连常超时：auto 模式下若检测到代理则优先走代理
+    let detected = crate::net::detect_proxy(settings).await;
+    let proxy_url_opt = if settings.proxy_mode == "custom" && !settings.proxy_url.trim().is_empty() {
+        Some(settings.proxy_url.clone())
+    } else if settings.proxy_mode == "auto" && detected.detected {
+        Some(detected.url.clone())
     } else {
-        http.direct()
+        None
     };
 
-    let send_once = |c: reqwest::Client| {
+    let send_once = |c: reqwest::Client, tmo: Duration| {
         let h = headers.clone();
         let body = payload.clone();
         let u = url.clone();
         async move {
             c.post(&u)
                 .headers(h)
-                .timeout(Duration::from_secs(10))
+                .timeout(tmo)
                 .json(&body)
                 .send()
                 .await
         }
     };
 
-    let resp = match send_once(client).await {
-        Ok(r) if r.status().is_success() => r,
-        _ if settings.proxy_mode == "auto" => {
-            let info = crate::net::detect_proxy(settings).await;
-            if info.detected {
-                let pc = http.for_proxy(&info.url)?;
-                send_once(pc).await.map_err(|e| e.to_string())?
-            } else {
-                return Err("Bangumi 季度番剧请求失败".to_string());
-            }
+    let resp = if let Some(ref pu) = proxy_url_opt {
+        let pc = http.for_proxy(pu)?;
+        match send_once(pc, Duration::from_secs(10)).await {
+            Ok(r) if r.status().is_success() => r,
+            _ if settings.proxy_mode == "auto" => send_once(http.direct(), Duration::from_secs(5))
+                .await
+                .map_err(|e| e.to_string())?,
+            Ok(r) => return Err(format!("Bangumi 返回 HTTP {}", r.status().as_u16())),
+            Err(e) => return Err(e.to_string()),
         }
-        Ok(r) => return Err(format!("Bangumi 返回 HTTP {}", r.status().as_u16())),
-        Err(e) => return Err(e.to_string()),
+    } else {
+        send_once(http.direct(), Duration::from_secs(8))
+            .await
+            .map_err(|e| e.to_string())?
     };
+    if !resp.status().is_success() {
+        return Err(format!("Bangumi 返回 HTTP {}", resp.status().as_u16()));
+    }
 
     let data: Value = resp.json().await.map_err(|e| e.to_string())?;
     let list = data
