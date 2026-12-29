@@ -1,5 +1,11 @@
 import {
   Activity,
+  AlertCircle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Eye,
+  EyeOff,
   FolderOpen,
   Globe,
   Info,
@@ -56,7 +62,13 @@ export default function SettingsPage({
   const [probing, setProbing] = useState(false);
   const [checkingFake, setCheckingFake] = useState(false);
   const [fakeResults, setFakeResults] = useState<FakeSearchCheckItem[]>([]);
-  const [toast, setToast] = useState('');
+  const [showSubUrl, setShowSubUrl] = useState(false);
+  const [showSourceList, setShowSourceList] = useState(false);
+  const [showSourceUrls, setShowSourceUrls] = useState(false);
+  const [toast, setToast] = useState<{
+    msg: string;
+    kind: 'info' | 'success' | 'error';
+  } | null>(null);
 
   // Manual add modal fields
   const [newName, setNewName] = useState('');
@@ -64,11 +76,36 @@ export default function SettingsPage({
   const [showAddForm, setShowAddForm] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
-  const flash = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 5000);
+  const formatErrorReason = (err: unknown): string => {
+    const raw = String(err ?? '').replace(/^Error:\s*/i, '').trim();
+    if (!raw) return '未知错误';
+    if (/timeout/i.test(raw)) return `请求超时（${raw}）`;
+    if (/dns|resolve|no such host/i.test(raw)) return `域名解析失败（${raw}）`;
+    if (/connection refused|os error 10061/i.test(raw)) return `连接被拒绝（${raw}）`;
+    if (/certificate|tls|ssl/i.test(raw)) return `TLS 证书校验失败（${raw}）`;
+    return raw;
   };
+
+  const flash = (msg: string, kind: 'info' | 'success' | 'error' = 'info', durationMs = 2000) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToast({ msg, kind });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, durationMs);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   const reloadSources = async () => {
     const [list, health, st] = await Promise.all([
@@ -121,22 +158,26 @@ export default function SettingsPage({
   };
 
   const handleFetchSub = async () => {
-    if (!subUrl.trim()) {
-      flash('请先输入订阅地址');
+    const trimmed = subUrl.trim();
+    if (!trimmed) {
+      flash('导入失败：请先输入订阅地址', 'error', 2000);
       return;
     }
     setFetchingSub(true);
     try {
-      await persistSettings({ ...draft, subscriptionUrl: subUrl.trim() }, false);
-      const res = await api.fetchSubscription(subUrl.trim());
+      const res = await api.fetchSubscription(trimmed);
+      const nextSettings = { ...draft, subscriptionUrl: trimmed };
+      setDraft(nextSettings);
+      onSettingsChanged(nextSettings);
+      setShowSubUrl(false);
       flash(
-        `拉取成功：解析 ${res.totalParsed} 个，新增 ${res.added}，更新 ${res.updated}（${
-          res.usedProxy ? `经代理 ${res.usedProxy}` : '直连'
-        }）`
+        `导入成功，共 ${res.totalParsed} 个源（新增 ${res.added}，更新 ${res.updated}）`,
+        'success',
+        2000
       );
       await reloadSources();
     } catch (e) {
-      flash(`拉取失败：${String(e)}`);
+      flash(`导入失败：${formatErrorReason(e)}`, 'error', 2000);
     } finally {
       setFetchingSub(false);
     }
@@ -147,11 +188,19 @@ export default function SettingsPage({
     if (!file) return;
     try {
       const text = await file.text();
+      if (!text.trim()) {
+        flash('导入失败：文件内容为空', 'error', 2000);
+        return;
+      }
       const res = await api.importSubscriptionJson(text);
-      flash(`导入成功：解析 ${res.totalParsed} 个，新增 ${res.added}，更新 ${res.updated}`);
+      flash(
+        `导入成功，共 ${res.totalParsed} 个源（新增 ${res.added}，更新 ${res.updated}）`,
+        'success',
+        2000
+      );
       await reloadSources();
     } catch (err) {
-      flash(`导入失败：${String(err)}`);
+      flash(`导入失败：${formatErrorReason(err)}`, 'error', 2000);
     } finally {
       e.target.value = '';
     }
@@ -172,10 +221,10 @@ export default function SettingsPage({
       setNewName('');
       setNewApi('');
       setShowAddForm(false);
-      flash('已添加自定义源');
+      flash('导入成功，已添加 1 个源', 'success', 2000);
       await reloadSources();
     } catch (err) {
-      flash(`添加失败：${String(err)}`);
+      flash(`导入失败：${formatErrorReason(err)}`, 'error', 2000);
     }
   };
 
@@ -236,6 +285,29 @@ export default function SettingsPage({
 
   return (
     <div className="h-full overflow-y-auto px-7 py-6 space-y-6 pb-12">
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed top-5 left-1/2 -translate-x-1/2 z-50 max-w-[90vw] sm:max-w-lg px-4 py-2.5 rounded-xl border shadow-2xl backdrop-blur-md text-xs flex items-start gap-2 whitespace-normal break-words ${
+            toast.kind === 'success'
+              ? 'bg-emerald-950/95 border-emerald-400/45 text-emerald-200'
+              : toast.kind === 'error'
+              ? 'bg-rose-950/95 border-rose-400/45 text-rose-200'
+              : 'bg-surface-900/95 border-cyan-400/40 text-cyan-200'
+          }`}
+        >
+          {toast.kind === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+          ) : toast.kind === 'error' ? (
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+          ) : (
+            <Info className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+          )}
+          <span className="leading-relaxed">{toast.msg}</span>
+        </div>
+      )}
+
       <div className="flex items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-white">设置与视频源管理</h1>
@@ -243,11 +315,6 @@ export default function SettingsPage({
             所有配置与观影记录均保存在本地 SQLite 数据库中，无需 VPS 或 Redis。
           </p>
         </div>
-        {toast && (
-          <div className="px-4 py-2 rounded-xl bg-cyan-500/15 border border-cyan-400/35 text-xs text-cyan-200 max-w-md truncate">
-            {toast}
-          </div>
-        )}
       </div>
 
       {/* 1. Network & Auto Proxy Detection */}
@@ -384,13 +451,28 @@ export default function SettingsPage({
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <input
-            type="text"
-            value={subUrl}
-            onChange={(e) => setSubUrl(e.target.value)}
-            placeholder="粘贴订阅 JSON 地址（兼容 LunaTV / MoonTV / VPSMoonTV 的 api_site 格式）"
-            className="flex-1 min-w-[260px] h-9 px-3 rounded-lg bg-surface-950 border border-white/15 text-xs text-white focus:border-cyan-400/60 focus:outline-none"
-          />
+          <div className="relative flex-1 min-w-[260px]">
+            <input
+              type={showSubUrl ? 'text' : 'password'}
+              autoComplete="off"
+              value={subUrl}
+              onChange={(e) => setSubUrl(e.target.value)}
+              placeholder="粘贴订阅 JSON 地址（默认隐藏，点右侧眼睛可查看）"
+              className="w-full h-9 pl-3 pr-9 rounded-lg bg-surface-950 border border-white/15 text-xs text-white focus:border-cyan-400/60 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => setShowSubUrl((v) => !v)}
+              title={showSubUrl ? '隐藏订阅地址' : '显示订阅地址'}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 p-0.5 transition"
+            >
+              {showSubUrl ? (
+                <EyeOff className="w-3.5 h-3.5" />
+              ) : (
+                <Eye className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
           <button
             onClick={handleFetchSub}
             disabled={fetchingSub}
@@ -493,23 +575,18 @@ export default function SettingsPage({
               重置熔断
             </button>
           </div>
-          <div className="flex items-center gap-2">
-            <input
-              value={sourceQuery}
-              onChange={(e) => setSourceQuery(e.target.value)}
-              placeholder="筛选源..."
-              className="w-36 h-8 px-2.5 rounded-lg bg-surface-950 border border-white/15 text-xs text-white"
-            />
-            <select
-              value={showAdultOnly}
-              onChange={(e) => setShowAdultOnly(e.target.value as 'all' | 'normal' | 'adult')}
-              className="h-8 px-2 rounded-lg bg-surface-950 border border-white/15 text-xs text-slate-200"
-            >
-              <option value="all">全部源</option>
-              <option value="normal">仅普通源</option>
-              <option value="adult">仅成人源</option>
-            </select>
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowSourceList((v) => !v)}
+            className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-slate-200 flex items-center gap-1.5"
+          >
+            {showSourceList ? (
+              <ChevronUp className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
+            {showSourceList ? '收起源列表' : `展开源列表 (${sources.length})`}
+          </button>
         </div>
 
         {/* Fake search warning box */}
@@ -538,89 +615,127 @@ export default function SettingsPage({
           </div>
         )}
 
-        {/* Sources Table */}
-        <div className="max-h-72 overflow-y-auto rounded-xl border border-white/10">
-          <table className="w-full text-xs text-left">
-            <thead className="bg-surface-900/90 sticky top-0 text-slate-400">
-              <tr>
-                <th className="py-2 px-3">启用</th>
-                <th className="py-2 px-3">名称</th>
-                <th className="py-2 px-3">状态</th>
-                <th className="py-2 px-3">延迟</th>
-                <th className="py-2 px-3">接口地址</th>
-                <th className="py-2 px-3 text-right">操作</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/5">
-              {filteredSources.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-500">
-                    暂无视频源
-                  </td>
-                </tr>
-              ) : (
-                filteredSources.map((s) => {
-                  const h = healthMap[s.key];
-                  return (
-                    <tr key={s.key} className="hover:bg-white/[0.03]">
-                      <td className="py-2 px-3">
-                        <input
-                          type="checkbox"
-                          checked={!s.disabled}
-                          onChange={async (e) => {
-                            await api.toggleSource(s.key, !e.target.checked);
-                            await reloadSources();
-                          }}
-                          className="accent-cyan-400 cursor-pointer"
-                        />
-                      </td>
-                      <td className="py-2 px-3 font-medium text-slate-200 whitespace-nowrap">
-                        {s.name}
-                        {s.isAdult && (
-                          <span className="ml-1.5 px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px]">
-                            成人
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-2 px-3 whitespace-nowrap">
-                        {h?.state === 'healthy' ? (
-                          <span className="text-emerald-300">健康</span>
-                        ) : h?.state === 'degraded' ? (
-                          <span className="text-amber-300">降级</span>
-                        ) : h?.state === 'open' ? (
-                          <span className="text-rose-300">
-                            熔断 {h.cooldownRemainingSec}s
-                          </span>
-                        ) : (
-                          <span className="text-slate-500">未测</span>
-                        )}
-                      </td>
-                      <td className="py-2 px-3 text-slate-400 whitespace-nowrap">
-                        {h?.lastLatencyMs ?? s.latencyMs
-                          ? `${h?.lastLatencyMs ?? s.latencyMs}ms`
-                          : '-'}
-                      </td>
-                      <td className="py-2 px-3 text-slate-400 max-w-[260px] truncate">
-                        {s.api}
-                      </td>
-                      <td className="py-2 px-3 text-right">
-                        <button
-                          onClick={async () => {
-                            await api.deleteSource(s.key);
-                            await reloadSources();
-                          }}
-                          className="text-slate-500 hover:text-rose-400 transition"
-                        >
-                          <Trash2 className="w-3.5 h-3.5 inline" />
-                        </button>
+        {/* Sources Table (collapsed by default; detailed URLs hidden by default) */}
+        {showSourceList && (
+          <div className="space-y-2.5 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <input
+                  value={sourceQuery}
+                  onChange={(e) => setSourceQuery(e.target.value)}
+                  placeholder="筛选源..."
+                  className="w-40 h-8 px-2.5 rounded-lg bg-surface-950 border border-white/15 text-xs text-white"
+                />
+                <select
+                  value={showAdultOnly}
+                  onChange={(e) => setShowAdultOnly(e.target.value as 'all' | 'normal' | 'adult')}
+                  className="h-8 px-2 rounded-lg bg-surface-950 border border-white/15 text-xs text-slate-200"
+                >
+                  <option value="all">全部源</option>
+                  <option value="normal">仅普通源</option>
+                  <option value="adult">仅成人源</option>
+                </select>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSourceUrls((v) => !v)}
+                className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-slate-300 flex items-center gap-1.5"
+              >
+                {showSourceUrls ? (
+                  <EyeOff className="w-3 h-3" />
+                ) : (
+                  <Eye className="w-3 h-3" />
+                )}
+                {showSourceUrls ? '隐藏接口地址' : '显示接口地址'}
+              </button>
+            </div>
+
+            <div className="max-h-72 overflow-y-auto rounded-xl border border-white/10">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-surface-900/90 sticky top-0 text-slate-400">
+                  <tr>
+                    <th className="py-2 px-3">启用</th>
+                    <th className="py-2 px-3">名称</th>
+                    <th className="py-2 px-3">状态</th>
+                    <th className="py-2 px-3">延迟</th>
+                    {showSourceUrls && <th className="py-2 px-3">接口地址</th>}
+                    <th className="py-2 px-3 text-right">操作</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {filteredSources.length === 0 ? (
+                    <tr>
+                      <td colSpan={showSourceUrls ? 6 : 5} className="py-8 text-center text-slate-500">
+                        暂无视频源
                       </td>
                     </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                  ) : (
+                    filteredSources.map((s) => {
+                      const h = healthMap[s.key];
+                      return (
+                        <tr key={s.key} className="hover:bg-white/[0.03]">
+                          <td className="py-2 px-3">
+                            <input
+                              type="checkbox"
+                              checked={!s.disabled}
+                              onChange={async (e) => {
+                                await api.toggleSource(s.key, !e.target.checked);
+                                await reloadSources();
+                              }}
+                              className="accent-cyan-400 cursor-pointer"
+                            />
+                          </td>
+                          <td className="py-2 px-3 font-medium text-slate-200 whitespace-nowrap">
+                            {s.name}
+                            {s.isAdult && (
+                              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px]">
+                                成人
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 whitespace-nowrap">
+                            {h?.state === 'healthy' ? (
+                              <span className="text-emerald-300">健康</span>
+                            ) : h?.state === 'degraded' ? (
+                              <span className="text-amber-300">降级</span>
+                            ) : h?.state === 'open' ? (
+                              <span className="text-rose-300">
+                                熔断 {h.cooldownRemainingSec}s
+                              </span>
+                            ) : (
+                              <span className="text-slate-500">未测</span>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 text-slate-400 whitespace-nowrap">
+                            {h?.lastLatencyMs ?? s.latencyMs
+                              ? `${h?.lastLatencyMs ?? s.latencyMs}ms`
+                              : '-'}
+                          </td>
+                          {showSourceUrls && (
+                            <td className="py-2 px-3 text-slate-400 max-w-[260px] truncate">
+                              {s.api}
+                            </td>
+                          )}
+                          <td className="py-2 px-3 text-right">
+                            <button
+                              onClick={async () => {
+                                await api.deleteSource(s.key);
+                                await reloadSources();
+                              }}
+                              className="text-slate-500 hover:text-rose-400 transition"
+                            >
+                              <Trash2 className="w-3.5 h-3.5 inline" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* 3. Filtering & Playback Preferences */}

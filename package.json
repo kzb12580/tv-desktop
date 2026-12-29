@@ -1,7 +1,7 @@
 {
   "name": "vpsmootv-desktop",
   "private": true,
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Windows desktop video aggregator & player powered by Tauri 2 + Rust (based on LunaTV / VPSMoonTV)",
   "type": "module",
   "scripts": {

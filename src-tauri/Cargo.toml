@@ -1,6 +1,6 @@
 [package]
 name = "vpsmootv-desktop"
-version = "1.0.3"
+version = "1.0.4"
 description = "Windows desktop video aggregator & player based on LunaTV / VPSMoonTV"
 authors = ["kzb12580"]
 license = "CC-BY-NC-SA-4.0"
