@@ -54,11 +54,11 @@ export default function Sidebar({
           <div className="flex items-center gap-2.5 min-w-0">
             <img
               src="/logo.png"
-              alt="VPSMoonTV"
+              alt="TV Desktop"
               className="w-8 h-8 rounded-xl shrink-0 object-contain ring-1 ring-white/15"
             />
             <span className="font-semibold text-[15px] text-white truncate tracking-tight">
-              VPSMoonTV
+              TV Desktop
             </span>
           </div>
         )}

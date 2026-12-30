@@ -1,5 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    vpsmootv_desktop_lib::run()
+    tv_desktop_lib::run()
 }

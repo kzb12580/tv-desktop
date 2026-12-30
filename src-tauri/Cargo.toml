@@ -1,13 +1,13 @@
 [package]
-name = "vpsmootv-desktop"
-version = "1.1.1"
+name = "tv-desktop"
+version = "1.2.0"
 description = "Windows desktop video aggregator & player based on LunaTV / VPSMoonTV"
 authors = ["kzb12580"]
 license = "CC-BY-NC-SA-4.0"
 edition = "2021"
 
 [lib]
-name = "vpsmootv_desktop_lib"
+name = "tv_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

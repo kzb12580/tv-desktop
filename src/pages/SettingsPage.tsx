@@ -858,7 +858,7 @@ export default function SettingsPage({
           关于与原作者致谢
         </h2>
         <p>
-          <b>VPSMoonTV Desktop</b> v{runtime?.version || '1.1.0'} — 基于 Tauri 2 + Rust 重构的 Windows 本地桌面端聚合播放器，彻底脱离 VPS / Docker / Redis。
+          <b>TV Desktop</b> v{runtime?.version || '1.2.0'} — 基于 Tauri 2 + Rust 重构的 Windows 本地桌面端聚合播放器，彻底脱离 VPS / Docker / Redis。
         </p>
         <p className="text-slate-400">
           本项目基于{' '}

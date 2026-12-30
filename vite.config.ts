@@ -21,5 +21,15 @@ export default defineConfig({
     target: 'chrome105',
     outDir: 'dist',
     emptyOutDir: true,
+    chunkSizeWarningLimit: 600,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom'],
+          'vendor-artplayer': ['artplayer'],
+          'vendor-hls': ['hls.js'],
+        },
+      },
+    },
   },
 });

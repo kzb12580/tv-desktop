@@ -1,6 +1,6 @@
-# VPSMoonTV Desktop
+# TV Desktop
 
-基于 **Tauri 2 + Rust + React** 重构的 **Windows 本地桌面端影视聚合播放器**，彻底脱离 VPS、Docker 与 Redis，开箱即用。
+基于 **Tauri 2 + Rust + React** 重构的 **Windows 本地桌面端影视聚合播放器**（原名 `VPSMoonTV Desktop`），彻底脱离 VPS、Docker 与 Redis，开箱即用。
 
 > [!IMPORTANT]
 > **免责声明**：本项目仅提供聚合检索与本地播放框架，**不内置、不提供、不存储任何受版权保护的第三方视频资源**。所有视频源订阅链接与接口均由用户自行导入或配置，请遵守当地法律法规。
@@ -32,10 +32,10 @@
 
 ## 下载与使用
 
-前往 [GitHub Releases](https://github.com/kzb12580/vpsmootv-desktop/releases) 下载最新 Windows 安装包：
+前往 [GitHub Releases](https://github.com/kzb12580/tv-desktop/releases) 下载最新 Windows 安装包：
 
-- `VPSMoonTV_*_x64-setup.exe`（NSIS 安装器，推荐，支持简体中文，默认当前用户安装）
-- `VPSMoonTV_*_x64_en-US.msi`（MSI 安装包）
+- `TV Desktop_*_x64-setup.exe`（NSIS 安装器，推荐，支持简体中文，默认当前用户安装）
+- `TV Desktop_*_x64_en-US.msi`（MSI 安装包）
 
 > 若系统提示缺少 WebView2 Runtime（Win10 早期版本），安装器会自动引导或可前往微软官网下载 Evergreen Runtime；Windows 11 已自带。
 

@@ -159,7 +159,8 @@ async fn fetch_subscription(
     let text = resp.text().await.map_err(|e| e.to_string())?;
     let parsed = crawler::parse_subscription_json(&text)?;
     let total_parsed = parsed.len();
-    let (added, updated, total_sources) = state.db.merge_subscription_sources(&parsed)?;
+    let (added, updated, total_sources) =
+        state.db.merge_subscription_sources_with_prune(&parsed, true)?;
 
     settings.subscription_url = trimmed;
     settings.last_subscription_check = Utc::now().to_rfc3339();

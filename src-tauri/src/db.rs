@@ -190,39 +190,173 @@ impl Database {
         Ok(())
     }
 
-    /// 合并订阅源：保留已有源的 disabled 状态！
+    /// 标准化视频源 API 地址，用于跨订阅/不同 key 去重与下线清理
+    pub fn normalize_api_url(raw: &str) -> String {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return String::new();
+        }
+        if let Ok(mut parsed) = url::Url::parse(trimmed) {
+            let trimmed_path = parsed.path().trim_end_matches('/').to_string();
+            parsed.set_path(&trimmed_path);
+            parsed.set_fragment(None);
+            let out = parsed.to_string();
+            return if parsed.query().is_none() {
+                out.trim_end_matches('/').to_string()
+            } else {
+                out
+            };
+        }
+        trimmed.trim_end_matches('/').to_lowercase()
+    }
+
+    /// 合并订阅源（按 key 与标准化 api URL 双重去重，保留已有禁用状态与自定义源）。
+    /// 当 `prune_stale=true` 且传入列表非空时，自动移除已从订阅下线的 `origin='subscription'` 旧源。
     pub fn merge_subscription_sources(
         &self,
         incoming: &[SourceEntry],
     ) -> Result<(usize, usize, usize), String> {
+        self.merge_subscription_sources_with_prune(incoming, false)
+    }
+
+    pub fn merge_subscription_sources_with_prune(
+        &self,
+        incoming: &[SourceEntry],
+        prune_stale: bool,
+    ) -> Result<(usize, usize, usize), String> {
+        use std::collections::{HashMap, HashSet};
+
+        // 1. 先对传入列表按标准化 api 地址去重
+        let mut deduped: Vec<SourceEntry> = Vec::with_capacity(incoming.len());
+        let mut seen_incoming_apis: HashSet<String> = HashSet::new();
+        let mut seen_incoming_keys: HashSet<String> = HashSet::new();
+        for s in incoming {
+            let norm_api = Self::normalize_api_url(&s.api);
+            if !norm_api.is_empty() && !seen_incoming_apis.insert(norm_api) {
+                continue;
+            }
+            if !seen_incoming_keys.insert(s.key.clone()) {
+                continue;
+            }
+            deduped.push(s.clone());
+        }
+
         let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
         let tx = conn.transaction().map_err(|e| e.to_string())?;
-        let mut added = 0usize;
-        let mut updated = 0usize;
 
-        for s in incoming {
-            let exists: Option<i64> = tx
-                .query_row("SELECT disabled FROM sources WHERE key = ?1", params![s.key], |r| {
-                    r.get(0)
-                })
-                .optional()
+        #[derive(Clone)]
+        struct ExistingRow {
+            key: String,
+            api: String,
+            disabled: i64,
+            origin: String,
+        }
+
+        // 2. 读取库内现有源并清理历史同 api 重复行（优先保留 custom 与已禁用状态）
+        let mut existing: Vec<ExistingRow> = Vec::new();
+        {
+            let mut stmt = tx
+                .prepare("SELECT key, api, disabled, origin FROM sources")
                 .map_err(|e| e.to_string())?;
-            if let Some(prev_disabled) = exists {
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok(ExistingRow {
+                        key: r.get(0)?,
+                        api: r.get(1)?,
+                        disabled: r.get(2)?,
+                        origin: r.get(3)?,
+                    })
+                })
+                .map_err(|e| e.to_string())?;
+            for r in rows {
+                existing.push(r.map_err(|e| e.to_string())?);
+            }
+        }
+
+        // 同 api 的多条历史记录折叠为 1 条（优先 custom，其次保留 disabled）
+        let mut api_groups: HashMap<String, Vec<ExistingRow>> = HashMap::new();
+        let mut keys_to_delete: HashSet<String> = HashSet::new();
+        let mut canonical_rows: Vec<ExistingRow> = Vec::new();
+        for row in existing {
+            let norm = Self::normalize_api_url(&row.api);
+            if norm.is_empty() {
+                canonical_rows.push(row);
+            } else {
+                api_groups.entry(norm).or_default().push(row);
+            }
+        }
+        for (_, mut group) in api_groups {
+            if group.len() > 1 {
+                group.sort_by_key(|r| (if r.origin == "custom" { 0 } else { 1 }, r.key.clone()));
+                let mut kept = group.remove(0);
+                if group.iter().any(|r| r.disabled != 0) {
+                    kept.disabled = 1;
+                }
+                for dup in group {
+                    keys_to_delete.insert(dup.key);
+                }
                 tx.execute(
-                    "UPDATE sources SET name=?2, api=?3, detail=?4, is_adult=?5, origin='subscription',
-                     disabled=?6, latency_ms=COALESCE(?7, latency_ms) WHERE key=?1",
-                    params![
-                        s.key,
-                        s.name,
-                        s.api,
-                        s.detail,
-                        s.is_adult as i64,
-                        prev_disabled,
-                        s.latency_ms.map(|v| v as i64)
-                    ],
+                    "UPDATE sources SET disabled = ?2 WHERE key = ?1",
+                    params![kept.key, kept.disabled],
                 )
                 .map_err(|e| e.to_string())?;
-                updated += 1;
+                canonical_rows.push(kept);
+            } else if let Some(only) = group.into_iter().next() {
+                canonical_rows.push(only);
+            }
+        }
+
+        let mut by_key: HashMap<String, ExistingRow> = HashMap::new();
+        let mut by_api: HashMap<String, String> = HashMap::new();
+        for row in canonical_rows {
+            let norm = Self::normalize_api_url(&row.api);
+            if !norm.is_empty() {
+                by_api.insert(norm, row.key.clone());
+            }
+            by_key.insert(row.key.clone(), row);
+        }
+
+        let mut added = 0usize;
+        let mut updated = 0usize;
+        let mut kept_sub_keys: HashSet<String> = HashSet::new();
+
+        for s in &deduped {
+            let norm_api = Self::normalize_api_url(&s.api);
+            let matched_key = if by_key.contains_key(&s.key) {
+                Some(s.key.clone())
+            } else if !norm_api.is_empty() {
+                by_api.get(&norm_api).cloned()
+            } else {
+                None
+            };
+
+            if let Some(target_key) = matched_key {
+                if let Some(prev) = by_key.get(&target_key) {
+                    let next_origin = if prev.origin == "custom" {
+                        "custom"
+                    } else {
+                        "subscription"
+                    };
+                    tx.execute(
+                        "UPDATE sources SET name=?2, api=?3, detail=?4, is_adult=?5, origin=?6,
+                         disabled=?7, latency_ms=COALESCE(?8, latency_ms) WHERE key=?1",
+                        params![
+                            target_key,
+                            s.name,
+                            s.api,
+                            s.detail,
+                            s.is_adult as i64,
+                            next_origin,
+                            prev.disabled,
+                            s.latency_ms.map(|v| v as i64)
+                        ],
+                    )
+                    .map_err(|e| e.to_string())?;
+                    if next_origin == "subscription" {
+                        kept_sub_keys.insert(target_key.clone());
+                    }
+                    updated += 1;
+                }
             } else {
                 tx.execute(
                     "INSERT INTO sources (key, name, api, detail, is_adult, disabled, origin, latency_ms)
@@ -237,7 +371,36 @@ impl Database {
                     ],
                 )
                 .map_err(|e| e.to_string())?;
+                kept_sub_keys.insert(s.key.clone());
+                if !norm_api.is_empty() {
+                    by_api.insert(norm_api, s.key.clone());
+                }
+                by_key.insert(
+                    s.key.clone(),
+                    ExistingRow {
+                        key: s.key.clone(),
+                        api: s.api.clone(),
+                        disabled: 0,
+                        origin: "subscription".to_string(),
+                    },
+                );
                 added += 1;
+            }
+        }
+
+        // 3. 删除历史重复行
+        for dup_key in keys_to_delete {
+            tx.execute("DELETE FROM sources WHERE key = ?1", params![dup_key])
+                .map_err(|e| e.to_string())?;
+        }
+
+        // 4. 全量订阅同步时清理已从订阅下线的旧源（保留 custom 与本轮命中的源）
+        if prune_stale && !deduped.is_empty() {
+            for (k, row) in &by_key {
+                if row.origin == "subscription" && !kept_sub_keys.contains(k) {
+                    tx.execute("DELETE FROM sources WHERE key = ?1", params![k])
+                        .map_err(|e| e.to_string())?;
+                }
             }
         }
 
@@ -648,5 +811,112 @@ mod tests {
             db.get_skip_config("a", "123+456").unwrap().unwrap().intro_sec,
             90.0
         );
+    }
+
+    #[test]
+    fn merge_dedups_by_normalized_api_and_prunes_stale_subscriptions() {
+        let db = Database::open_in_memory().unwrap();
+        assert_eq!(
+            Database::normalize_api_url("HTTPS://Example.COM/api.php/provide/vod/"),
+            "https://example.com/api.php/provide/vod"
+        );
+        assert_eq!(
+            Database::normalize_api_url("https://example.com/api.php/provide/vod/?ac=list"),
+            "https://example.com/api.php/provide/vod?ac=list"
+        );
+
+        db.save_source(&SourceEntry {
+            key: "my_custom".into(),
+            name: "Custom Keep".into(),
+            api: "https://custom.example/vod/".into(),
+            detail: "".into(),
+            is_adult: false,
+            disabled: false,
+            origin: "custom".into(),
+            latency_ms: Some(80),
+        })
+        .unwrap();
+        db.save_source(&SourceEntry {
+            key: "sub_old_1".into(),
+            name: "Old 1".into(),
+            api: "https://shared.example/vod/".into(),
+            detail: "".into(),
+            is_adult: false,
+            disabled: true,
+            origin: "subscription".into(),
+            latency_ms: Some(150),
+        })
+        .unwrap();
+        db.save_source(&SourceEntry {
+            key: "sub_old_2".into(),
+            name: "Old 2 Dup".into(),
+            api: "HTTPS://SHARED.EXAMPLE/vod".into(),
+            detail: "".into(),
+            is_adult: false,
+            disabled: false,
+            origin: "subscription".into(),
+            latency_ms: None,
+        })
+        .unwrap();
+        db.save_source(&SourceEntry {
+            key: "sub_stale".into(),
+            name: "Removed Upstream".into(),
+            api: "https://dead.example/vod".into(),
+            detail: "".into(),
+            is_adult: false,
+            disabled: false,
+            origin: "subscription".into(),
+            latency_ms: None,
+        })
+        .unwrap();
+
+        let (added, updated, total) = db
+            .merge_subscription_sources_with_prune(
+                &[
+                    SourceEntry {
+                        key: "renamed_shared".into(),
+                        name: "Shared Renamed".into(),
+                        api: "https://shared.example/vod".into(),
+                        detail: "".into(),
+                        is_adult: false,
+                        disabled: false,
+                        origin: "subscription".into(),
+                        latency_ms: None,
+                    },
+                    SourceEntry {
+                        key: "dup_in_incoming".into(),
+                        name: "Ignored Dup".into(),
+                        api: "https://SHARED.example/vod/".into(),
+                        detail: "".into(),
+                        is_adult: false,
+                        disabled: false,
+                        origin: "subscription".into(),
+                        latency_ms: None,
+                    },
+                    SourceEntry {
+                        key: "sub_new".into(),
+                        name: "Brand New".into(),
+                        api: "https://new.example/vod".into(),
+                        detail: "".into(),
+                        is_adult: false,
+                        disabled: false,
+                        origin: "subscription".into(),
+                        latency_ms: None,
+                    },
+                ],
+                true,
+            )
+            .unwrap();
+
+        assert_eq!((added, updated, total), (1, 1, 3));
+        let rows = db.list_sources().unwrap();
+        assert!(rows.iter().any(|r| r.key == "my_custom" && r.origin == "custom"));
+        assert!(rows.iter().any(|r| r.key == "sub_old_1" && r.disabled && r.name == "Shared Renamed"));
+        assert!(!rows.iter().any(|r| r.key == "sub_old_2"));
+        assert!(!rows.iter().any(|r| r.key == "sub_stale"));
+        assert!(rows.iter().any(|r| r.key == "sub_new"));
+
+        let (_, _, after_empty) = db.merge_subscription_sources_with_prune(&[], true).unwrap();
+        assert_eq!(after_empty, 3);
     }
 }
